@@ -386,6 +386,8 @@ coef_hurst <- function(x) {
 #'
 #' Computes feature of a time series based on sliding (overlapping) windows.
 #' \code{shift_level_max} finds the largest mean shift between two consecutive windows.
+#' The shift is signed (positive for an increase in level, negative for a decrease),
+#' with the largest shift chosen by absolute size.
 #' \code{shift_var_max} finds the largest var shift between two consecutive windows.
 #' \code{shift_kl_max} finds the largest shift in Kulback-Leibler divergence between
 #' two consecutive windows.
@@ -399,6 +401,7 @@ coef_hurst <- function(x) {
 #' the shift. When a time `.index` is available, the time index of the shift is
 #' the time of that observation (in the class of the index, e.g. a `Date`), and
 #' the values are returned as a one-row tibble.
+#'   For `shift_level_max()` the size of the shift is signed (negative for a decrease in level).
 #'
 #' @author Earo Wang, Rob J Hyndman and Mitchell O'Hara-Wild
 #'
@@ -410,7 +413,7 @@ shift_level_max <- function(x, .size = NULL, .period = 1, .index = NULL) {
 
   rollmean <- slider::slide_dbl(x, mean, .before = .size - 1, na.rm = TRUE)
 
-  means <- abs(diff(rollmean, .size))
+  means <- diff(rollmean, .size)
   if (length(means) == 0L) {
     maxmeans <- 0
     maxidx <- NA_real_
@@ -420,8 +423,10 @@ shift_level_max <- function(x, .size = NULL, .period = 1, .index = NULL) {
     maxidx <- NA_real_
   }
   else {
-    maxmeans <- max(means, na.rm = TRUE)
-    maxidx <- which.max(means) + 1L
+    # Largest shift in magnitude, keeping its sign
+    idx <- which.max(abs(means))
+    maxmeans <- means[[idx]]
+    maxidx <- idx + 1L
   }
 
   feature_result(list(

@@ -12,7 +12,9 @@ the times and durations returned by feasts.
   times (e.g. the month of the year) rather than integers.
 * `shift_level_max()`, `shift_var_max()` and `shift_kl_max()` now return the
   time of the shift in the class of the time index (e.g. a `Date`), rather than
-  an integer position.
+  an integer position. `shift_level_max()` now returns a signed level shift
+  (negative for a decrease in level) rather than its absolute value; the shift
+  with the largest magnitude is still selected (#142).
 * `STL()` now uses its own compiled implementation of STL rather than
   `stats::stl()`, generalised to any number of seasonal components (#62).
   * Non-seasonal series now have their trend estimated with STL's loess

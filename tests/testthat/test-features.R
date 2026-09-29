@@ -146,3 +146,18 @@ test_that("features use mixtime times for a mixtime index", {
     mixtime::mt_unit(1L), cycle = mixtime::mt_unit(12L)
   ))
 })
+
+test_that("shift_level_max is signed", {
+  up <- c(rep(0, 50), rep(10, 50))
+  down <- c(rep(0, 50), rep(-10, 50))
+  expect_equal(shift_level_max(up)[["shift_level_max"]], 10)
+  expect_equal(shift_level_max(down)[["shift_level_max"]], -10)
+  expect_equal(
+    shift_level_max(up)[["shift_level_index"]],
+    shift_level_max(down)[["shift_level_index"]]
+  )
+  # Largest magnitude wins, keeping its sign
+  mixed <- c(rep(0, 40), rep(5, 40), rep(-3, 40))
+  expect_equal(shift_level_max(mixed)[["shift_level_max"]], -8)
+  expect_equal(shift_level_max(mixed)[["shift_level_index"]], 81)
+})

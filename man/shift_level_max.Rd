@@ -26,10 +26,13 @@ A vector of 2 values: the size of the shift, and the time index of
 the shift. When a time \code{.index} is available, the time index of the shift is
 the time of that observation (in the class of the index, e.g. a \code{Date}), and
 the values are returned as a one-row tibble.
+For \code{shift_level_max()} the size of the shift is signed (negative for a decrease in level).
 }
 \description{
 Computes feature of a time series based on sliding (overlapping) windows.
 \code{shift_level_max} finds the largest mean shift between two consecutive windows.
+The shift is signed (positive for an increase in level, negative for a decrease),
+with the largest shift chosen by absolute size.
 \code{shift_var_max} finds the largest var shift between two consecutive windows.
 \code{shift_kl_max} finds the largest shift in Kulback-Leibler divergence between
 two consecutive windows.
