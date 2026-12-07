@@ -17,6 +17,8 @@ the times and durations returned by feasts.
 ## Improvements
 
 * `X_13ARIMA_SEATS()` keeps the input index class in its components.
+* Added `glance()` for `STL()` models, showing the loess window sizes used
+  (#154).
 
 ## Bug fixes
 

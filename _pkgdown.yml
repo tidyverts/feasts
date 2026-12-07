@@ -71,6 +71,7 @@ reference:
     - classical_decomposition
     - STL
     - generate.stl_decomposition
+    - glance.stl_decomposition
     - X_13ARIMA_SEATS
 
 - title: Autocorrelation analysis

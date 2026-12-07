@@ -63,6 +63,8 @@ estimate_stl <- function(y, trend.args, season.args, lowpass.args,
   season.args <- season.args[order(period)]
   seas <- set_names(as.list(rep(0, length(season.args))),
                     sprintf("season_%s", names(season.args)%||%map(season.args, function(x) x[["period"]])))
+  season_windows <- set_names(rep(NA_real_, length(seas)), sprintf("%s_window", names(seas)))
+  trend_window <- lowpass_window <- NA_real_
   if(length(season.args) > 0){
     for (j in seq_len(iterations))
     {
@@ -75,10 +77,14 @@ estimate_stl <- function(y, trend.args, season.args, lowpass.args,
         deseas <- ts(deseas + seas[[i]], frequency = freq)
         fit <- eval_tidy(expr(stl(deseas, !!!c(trend.args, season.args[[i]][-1], lowpass.args), ...)))
         seas[[i]] <- as.numeric(fit$time.series[, "seasonal"])
+        # stl() uses an arbitrarily large window for periodic seasonality
+        season_windows[[i]] <- if(is.character(season.args[[i]]$s.window)) Inf else fit$win[["s"]]
         deseas <- deseas - seas[[i]]
       }
     }
     trend <- fit$time.series[, "trend"]
+    trend_window <- fit$win[["t"]]
+    lowpass_window <- fit$win[["l"]]
   }
   else{
     trend <- stats::supsmu(seq_along(y), y)$y
@@ -86,7 +92,11 @@ estimate_stl <- function(y, trend.args, season.args, lowpass.args,
 
   trend <- as.numeric(trend)
   deseas <- as.numeric(deseas)
-  list2(trend = trend, !!!seas, remainder = deseas - trend, season_adjust = deseas)
+  structure(
+    list2(trend = trend, !!!seas, remainder = deseas - trend, season_adjust = deseas),
+    windows = c(trend_window = trend_window, season_windows,
+                lowpass_window = lowpass_window)
+  )
 }
 
 train_stl <- function(.data, formula, specials, iterations = 2, ...){
@@ -99,8 +109,9 @@ train_stl <- function(.data, formula, specials, iterations = 2, ...){
   season.args <- Filter(function(x) x[["period"]] > 1, season.args)
   lowpass.args <- specials$lowpass[[1]]
 
+  dcmp <- estimate_stl(y, trend.args, season.args, lowpass.args, ...)
   decomposition <- .data %>%
-    mutate(!!!estimate_stl(y, trend.args, season.args, lowpass.args, ...))
+    mutate(!!!dcmp)
 
   seas_cols <- sprintf("season_%s", names(season.args)%||%map(season.args, function(x) x[["period"]]))
   seasonalities <- lapply(season.args, function(x){
@@ -118,7 +129,8 @@ train_stl <- function(.data, formula, specials, iterations = 2, ...){
   structure(
     list(decomposition = decomposition,
          response = measured_vars(.data), method = "STL",
-         seasons = seasonalities, aliases = aliases
+         seasons = seasonalities, aliases = aliases,
+         windows = attr(dcmp, "windows")
     ),
     class = "stl_decomposition"
   )
@@ -130,6 +142,38 @@ components.stl_decomposition <- function(object, ...){
   as_dable(object[["decomposition"]], response = !!sym(object[["response"]]),
            method = object[["method"]], seasons = object[["seasons"]],
            aliases = object[["aliases"]])
+}
+
+#' Glance an STL decomposition
+#'
+#' Returns the loess window sizes used by the decomposition, including any
+#' defaults which were chosen automatically.
+#'
+#' @param x An STL decomposition model.
+#' @param ... Unused.
+#'
+#' @return A one row [`tibble::tibble()`] with columns:
+#' \\describe{
+#'   \\item{trend_window}{The window used to estimate the trend.}
+#'   \\item{season_*_window}{The window used for each seasonal component. This
+#'   is `Inf` for periodic (fixed) seasonality.}
+#'   \\item{lowpass_window}{The window used for the low-pass filter.}
+#' }
+#' With multiple seasonal components, the trend and low-pass windows are those
+#' used for the seasonal component with the longest period, which produces the
+#' trend. Non-seasonal series have their trend estimated with
+#' [stats::supsmu()], so the trend and low-pass windows are `NA`.
+#'
+#' @examples
+#' as_tsibble(USAccDeaths) %>%
+#'   model(STL(value)) %>%
+#'   fabletools::glance()
+#'
+#' @importFrom fabletools glance
+#'
+#' @export
+glance.stl_decomposition <- function(x, ...){
+  tibble(!!!x[["windows"]])
 }
 
 #' @export

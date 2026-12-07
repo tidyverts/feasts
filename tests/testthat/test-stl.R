@@ -97,3 +97,27 @@ test_that("Periodic STL decomposition with non-integer period", {
     components()
   expect_equal(inf_dcmp$season_10.25, dcmp$season_10.25)
 })
+
+test_that("STL glance shows window sizes", {
+  mdl <- as_tsibble(USAccDeaths) %>% model(STL(value))
+  stats_dcmp <- stats::stl(USAccDeaths, s.window = 11)
+  expect_equal(
+    unlist(fabletools::glance(mdl)[c("trend_window", "season_year_window", "lowpass_window")]),
+    c(trend_window = stats_dcmp$win[["t"]], season_year_window = 11,
+      lowpass_window = stats_dcmp$win[["l"]])
+  )
+
+  dt <- tsibble(idx = seq_len(100),
+                y = rep(1:4, length.out = 100) + rep(1:7, length.out = 100),
+                index = idx)
+  out <- dt %>%
+    model(STL(y ~ trend(window = 21) + season(4, window = "periodic") + season(7))) %>%
+    fabletools::glance()
+  expect_equal(out$trend_window, 21)
+  expect_equal(out$season_4_window, Inf)
+  expect_equal(out$season_7_window, 15)
+
+  out <- as_tsibble(WWWusage) %>% model(STL(value)) %>% fabletools::glance()
+  expect_equal(out$trend_window, NA_real_)
+  expect_equal(out$lowpass_window, NA_real_)
+})
