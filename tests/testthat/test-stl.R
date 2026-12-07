@@ -121,3 +121,13 @@ test_that("STL glance shows window sizes", {
   expect_equal(out$trend_window, NA_real_)
   expect_equal(out$lowpass_window, NA_real_)
 })
+
+test_that("STL uses the iterations argument", {
+  tsbl <- tsibble(idx = seq_len(200), y = sin(seq_len(200)^1.5), index = idx)
+  dcmp <- function(iterations){
+    tsbl %>%
+      model(STL(y ~ season(4) + season(7), iterations = iterations)) %>%
+      components()
+  }
+  expect_false(isTRUE(all.equal(dcmp(1)$season_4, dcmp(2)$season_4)))
+})

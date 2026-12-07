@@ -109,7 +109,8 @@ train_stl <- function(.data, formula, specials, iterations = 2, ...){
   season.args <- Filter(function(x) x[["period"]] > 1, season.args)
   lowpass.args <- specials$lowpass[[1]]
 
-  dcmp <- estimate_stl(y, trend.args, season.args, lowpass.args, ...)
+  dcmp <- estimate_stl(y, trend.args, season.args, lowpass.args,
+                       iterations = iterations, ...)
   decomposition <- .data %>%
     mutate(!!!dcmp)
 

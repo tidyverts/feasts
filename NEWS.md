@@ -24,6 +24,7 @@ the times and durations returned by feasts.
 
 * Fixed `STL()` with periodic seasonality leaving seasonal patterns in the
   remainder when the seasonal period is not an integer (#155).
+* Fixed the `iterations` argument of `STL()` being ignored.
 
 # feasts 0.5.0
 
