@@ -42,7 +42,7 @@
 #'
 #' @seealso [`stats::acf()`], [`stats::pacf()`], [`stats::ccf()`]
 #'
-#' @examples
+#' @examplesIf requireNamespace("tsibbledata", quietly = TRUE)
 #' library(tsibble)
 #' library(tsibbledata)
 #' library(dplyr)
@@ -98,7 +98,7 @@ ACF <- function(.data, y, ..., lag_max = NULL,
 }
 
 #' @rdname ACF
-#' @examples
+#' @examplesIf requireNamespace("tsibbledata", quietly = TRUE)
 #' vic_elec %>% PACF(Temperature)
 #'
 #' vic_elec %>% PACF(Temperature) %>% autoplot()
@@ -164,7 +164,7 @@ PACF <- function(.data, y, ..., lag_max = NULL,
 }
 
 #' @rdname ACF
-#' @examples
+#' @examplesIf requireNamespace("tsibbledata", quietly = TRUE)
 #' global_economy %>%
 #'   filter(Country == "Australia") %>%
 #'   CCF(GDP, Population)

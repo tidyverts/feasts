@@ -246,7 +246,7 @@ unitroot_nsdiffs <- function(x, alpha = 0.05, unitroot_fn = ~ feat_stl(.,.period
 #'
 #' @seealso [urca::ca.jo()]
 #'
-#' @examples
+#' @examplesIf requireNamespace("urca", quietly = TRUE)
 #'
 #' cointegration_johansen(cbind(mdeaths, fdeaths))
 #'
@@ -328,7 +328,7 @@ cointegration_johansen <- function(x, ...) {
 #' \code{\link[urca]{ca.po}},
 #' \code{\link[fabletools]{features}}
 #'
-#' @examples
+#' @examplesIf requireNamespace("urca", quietly = TRUE)
 #'
 #' cointegration_phillips_ouliaris(cbind(mdeaths, fdeaths))
 #'

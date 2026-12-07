@@ -317,6 +317,7 @@ x11regression(...)
 }
 
 \examples{
+\dontshow{if (requireNamespace("seasonal", quietly = TRUE) && requireNamespace("tsibbledata", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 
 \donttest{
 fit <- tsibbledata::aus_production \%>\%
@@ -333,7 +334,7 @@ report(fit)
 components(fit)
 
 }
-
+\dontshow{\}) # examplesIf}
 }
 \references{
 Gomez, Victor, and Agustin Maravall. "Automatic modeling methods for

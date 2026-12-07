@@ -464,7 +464,7 @@ model_sum.feasts_x13arimaseats <- function(x){
 #' }
 #' }
 #'
-#' @examples
+#' @examplesIf requireNamespace("seasonal", quietly = TRUE) && requireNamespace("tsibbledata", quietly = TRUE)
 #'
 #' \donttest{
 #' fit <- tsibbledata::aus_production %>%

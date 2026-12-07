@@ -1,5 +1,6 @@
 context("test-seats")
 
+skip_if_not_installed("seasonal")
 skip_if(!is.null(safely(seasonal::checkX13)(fail = TRUE)$error))
 skip_if(!.Platform$OS.type == "windows" && Sys.info()["sysname"] != "Linux")
 

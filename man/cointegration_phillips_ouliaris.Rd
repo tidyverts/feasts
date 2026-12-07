@@ -57,9 +57,10 @@ observed test statistic. The interpolation is done with \code{rule = 2},
 implying linear extrapolation outside the tabulated range.
 }
 \examples{
+\dontshow{if (requireNamespace("urca", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 
 cointegration_phillips_ouliaris(cbind(mdeaths, fdeaths))
-
+\dontshow{\}) # examplesIf}
 }
 \references{
 Phillips, P.C.B. and Ouliaris, S. (1990),

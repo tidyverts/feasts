@@ -72,6 +72,7 @@ The resulting tables from these functions can also be plotted using
 \code{\link[=autoplot]{autoplot()}} with the methods provided by the ggtime package.
 }
 \examples{
+\dontshow{if (requireNamespace("tsibbledata", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 library(tsibble)
 library(tsibbledata)
 library(dplyr)
@@ -79,11 +80,13 @@ library(dplyr)
 vic_elec \%>\% ACF(Temperature)
 
 vic_elec \%>\% ACF(Temperature) \%>\% autoplot()
-
+\dontshow{\}) # examplesIf}
+\dontshow{if (requireNamespace("tsibbledata", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 vic_elec \%>\% PACF(Temperature)
 
 vic_elec \%>\% PACF(Temperature) \%>\% autoplot()
-
+\dontshow{\}) # examplesIf}
+\dontshow{if (requireNamespace("tsibbledata", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 global_economy \%>\%
   filter(Country == "Australia") \%>\%
   CCF(GDP, Population)
@@ -92,7 +95,7 @@ global_economy \%>\%
   filter(Country == "Australia") \%>\%
   CCF(GDP, Population) \%>\%
   autoplot()
-
+\dontshow{\}) # examplesIf}
 }
 \references{
 Hyndman, R.J. (2015). Discussion of "High-dimensional

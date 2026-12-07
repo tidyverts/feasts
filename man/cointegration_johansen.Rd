@@ -80,10 +80,11 @@ Given a general VAR of the form:
   11 variables and are taken from Osterwald-Lenum.
 }
 \examples{
+\dontshow{if (requireNamespace("urca", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 
 cointegration_johansen(cbind(mdeaths, fdeaths))
 
-
+\dontshow{\}) # examplesIf}
 }
 \references{
 Johansen, S. (1988), Statistical Analysis of Cointegration Vectors,
