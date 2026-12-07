@@ -11,6 +11,11 @@
 #' the exact correlation at lag 0 when `type=="correlation"` and
 #' the horizontal axes show lags in time units rather than seasonal units.
 #'
+#' Note that the argument order of `CCF` is `y, x`, which is the reverse of
+#' [`stats::ccf()`]'s `x, y`. As a result, `CCF(data, a, b)` matches
+#' `stats::ccf(data$b, data$a)`. The value at lag k estimates the correlation
+#' between `x[t+k]` and `y[t]`.
+#'
 #' The resulting tables from these functions can also be plotted using
 #' [`autoplot()`] with the methods provided by the ggtime package.
 #'

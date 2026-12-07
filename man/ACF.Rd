@@ -68,6 +68,11 @@ The functions improve the \code{\link[stats:acf]{stats::acf()}}, \code{\link[sta
 the exact correlation at lag 0 when \code{type=="correlation"} and
 the horizontal axes show lags in time units rather than seasonal units.
 
+Note that the argument order of \code{CCF} is \verb{y, x}, which is the reverse of
+\code{\link[stats:ccf]{stats::ccf()}}'s \verb{x, y}. As a result, \code{CCF(data, a, b)} matches
+\code{stats::ccf(data$b, data$a)}. The value at lag k estimates the correlation
+between \code{x[t+k]} and \code{y[t]}.
+
 The resulting tables from these functions can also be plotted using
 \code{\link[=autoplot]{autoplot()}} with the methods provided by the ggtime package.
 }
