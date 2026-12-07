@@ -55,7 +55,7 @@ estimate_stl <- function(y, trend.args, season.args, lowpass.args,
   deseas <- y
   season.args <- Filter(function(x) x[["period"]] > 1, season.args)
   period <- map_dbl(season.args, function(x) x[["period"]])
-  season.args <- map2(season.args, 7 + 4*order(period),
+  season.args <- map2(season.args, 7 + 4*rank(period, ties.method = "first"),
                       function(x, default_window){
                         x$s.window <- x$s.window %||% default_window
                         x

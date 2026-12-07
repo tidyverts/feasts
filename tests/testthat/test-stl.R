@@ -131,3 +131,13 @@ test_that("STL uses the iterations argument", {
   }
   expect_false(isTRUE(all.equal(dcmp(1)$season_4, dcmp(2)$season_4)))
 })
+
+test_that("STL default seasonal windows increase with the period", {
+  tsbl <- tsibble(idx = seq_len(200), y = sin(seq_len(200)^1.5), index = idx)
+  out <- tsbl %>%
+    model(STL(y ~ season(30) + season(4) + season(7))) %>%
+    fabletools::glance()
+  expect_equal(out$season_4_window, 11)
+  expect_equal(out$season_7_window, 15)
+  expect_equal(out$season_30_window, 19)
+})
