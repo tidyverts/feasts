@@ -24,6 +24,7 @@ Imports:
     dplyr (>= 1.0.0),
     tidyr (>= 0.8.3),
     vctrs,
+    lubridate,
     slider,
     utils,
     lifecycle,
