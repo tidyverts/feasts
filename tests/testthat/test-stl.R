@@ -78,3 +78,22 @@ test_that("Multiple seasonality STL", {
       dcmp$trend + dcmp$remainder
     )
 })
+
+test_that("Periodic STL decomposition with non-integer period", {
+  y <- sin(2 * pi * seq_len(200) / 10.25)
+  tsbl <- tsibble::tsibble(t = seq_along(y), y = y, index = t)
+
+  dcmp <- tsbl %>%
+    model(STL(y ~ season(period = 10.25, window = "periodic"))) %>%
+    components()
+  expect_equal(
+    dcmp$season_10.25,
+    as.numeric(stats::stl(ts(y, frequency = 10), "periodic")$time.series[, "seasonal"])
+  )
+
+  # An infinite window is also periodic
+  inf_dcmp <- tsbl %>%
+    model(STL(y ~ season(period = 10.25, window = Inf))) %>%
+    components()
+  expect_equal(inf_dcmp$season_10.25, dcmp$season_10.25)
+})

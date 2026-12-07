@@ -18,6 +18,11 @@ the times and durations returned by feasts.
 
 * `X_13ARIMA_SEATS()` keeps the input index class in its components.
 
+## Bug fixes
+
+* Fixed `STL()` with periodic seasonality leaving seasonal patterns in the
+  remainder when the seasonal period is not an integer (#155).
+
 # feasts 0.5.0
 
 This release migrates graphics functionality to `{ggtime}`. The commonly used graphics functions are currently exported with a soft deprecation message. To use the `gg_*()` time series plot helper functions please include `library(ggtime)` in your code.
