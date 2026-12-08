@@ -344,6 +344,9 @@ test_that("STL engine resolves default windows", {
 
 test_that("STL engine validates inputs", {
   expect_error(stl_engine(c(1, NA, 3)), "missing values")
+  expect_error(stl_engine(c(1, Inf, 3)), "infinite values")
+  expect_error(stl_engine(c(1, -Inf, 3)), "infinite values")
+  expect_error(stl_engine(rnorm(50), xreg = c(Inf, rep(1, 49))), "infinite values")
   expect_error(stl_engine(rnorm(20), list(list(period = 12, window = 7))), "two seasonal periods")
   expect_error(stl_engine(rnorm(50), list(list(period = 1.5, window = 7))), "at least 2")
   expect_error(stl_engine(rnorm(50), list(list(period = 4, window = "weekly"))), "periodic")
@@ -599,4 +602,14 @@ test_that("generate() bootstraps non-seasonal STL remainders in blocks of 8", {
   expect_silent(sim <- fabletools::generate(fit, new_data = data))
   set.seed(1)
   expect_equal(sim$.sim, as.numeric(dcmp$trend + MBB(dcmp$remainder, 8)))
+})
+
+test_that("STL rejects infinite values, as stats::stl() does", {
+  tsbl <- as_tsibble(USAccDeaths)
+  tsbl$value[10] <- 0
+  expect_warning(
+    fit <- tsbl %>% model(STL(log(value))),
+    "infinite values"
+  )
+  expect_true(fabletools::is_null_model(fit[[1]]))
 })

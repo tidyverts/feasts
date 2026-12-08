@@ -30,7 +30,7 @@ stl_is_periodic <- function(window){
 #' identical to [stats::stl()] (except for periodic seasonality, which is
 #' estimated within the inner loop rather than by averaging afterwards).
 #'
-#' @param y A numeric vector without missing values.
+#' @param y A numeric vector of finite values.
 #' @param seasons A list of seasonal components, each a list with elements
 #'   `period`, and optionally `window` (required unless periodic), `degree`
 #'   and `jump`. A `window` of `"periodic"` or `Inf` gives a fixed seasonal
@@ -67,6 +67,9 @@ stl_engine <- function(y, seasons = list(), trend = list(), lowpass = list(),
   n <- length(y)
   if (anyNA(y)) {
     abort("STL decomposition does not support series with missing values.")
+  }
+  if (!all(is.finite(y))) {
+    abort("STL decomposition does not support series with infinite values.")
   }
   xreg <- stl_xreg_terms(xreg, n)
   X <- xreg$x
@@ -209,6 +212,9 @@ stl_xreg_terms <- function(xreg, n){
     }
     if (anyNA(x)) {
       abort("STL decomposition does not support regressors with missing values.")
+    }
+    if (!all(is.finite(x))) {
+      abort("STL decomposition does not support regressors with infinite values.")
     }
     window <- term$window
     if (is.null(window) || isTRUE(is.infinite(window) && window > 0)) {
