@@ -38,21 +38,32 @@ stl_is_periodic <- function(window){
 #' @param trend,lowpass Lists with optional elements `window`, `degree` and
 #'   `jump`. The low-pass arguments are applied to every seasonal component.
 #' @param robust,outer As in [stats::stl()].
-#' @param inner The number of inner loop iterations. Defaults to 2, or 1 if
-#'   `robust` (as in [stats::stl()]).
+#' @param inner The number of inner loop iterations, or with `tol`, the
+#'   maximum number. Defaults to 2, or 1 if `robust` (as in [stats::stl()]),
+#'   except with multiple seasonal components, which iterate until they
+#'   converge.
+#' @param tol If not `NULL`, the inner loop stops once no component changes
+#'   by more than `tol` relative to its range.
 #'
 #' @return A list with the `trend`, a list of `seasonal` components (ordered
-#'   by period), the `remainder`, robustness `weights`, and the `windows`,
-#'   `degrees` and `jumps` used.
+#'   by period), the `remainder`, robustness `weights`, the number of inner
+#'   `iterations` in each outer iteration, and the `windows`, `degrees` and
+#'   `jumps` used.
 #'
 #' @noRd
 stl_engine <- function(y, seasons = list(), trend = list(), lowpass = list(),
                        robust = FALSE, inner = NULL,
-                       outer = NULL){
+                       outer = NULL, tol = NULL){
   y <- as.double(y)
   n <- length(y)
   if (anyNA(y)) {
     abort("STL decomposition does not support series with missing values.")
+  }
+  # Backfitting multiple seasonal components needs more than STL's two inner
+  # iterations to converge.
+  if (is.null(inner) && length(seasons) > 1) {
+    inner <- 100L
+    tol <- tol %||% stl_default_tol
   }
   inner <- inner %||% if (robust) 1L else 2L
   outer <- outer %||% if (robust) 15L else 0L
@@ -92,7 +103,8 @@ stl_engine <- function(y, seasons = list(), trend = list(), lowpass = list(),
       l.window = l.window, l.jump = stl_jump(lowpass$jump, l.window))
   }, c(period = 0, periodic = 0, raw_window = 0, window = 0, degree = 0,
        jump = 0, l.window = 0, l.jump = 0))
-  # Seasonal components are estimated in order of increasing period
+  # Seasonal components are estimated in order of increasing period, and each
+  # is separated from those of shorter periods.
   season_names <- names(seasons)
   if (is.unsorted(spec["period", ])) {
     ord <- order(spec["period", ])
@@ -128,7 +140,8 @@ stl_engine <- function(y, seasons = list(), trend = list(), lowpass = list(),
     l_window = as.integer(spec$l.window),
     l_degree = rep(l.degree, nseas),
     l_jump = as.integer(spec$l.jump),
-    inner = as.integer(inner), outer = as.integer(outer)
+    inner = as.integer(inner), outer = as.integer(outer),
+    tol = if (is.null(tol)) 0 else as.double(tol)
   )
 
   names(fit$seasonal) <- season_names
@@ -139,6 +152,7 @@ stl_engine <- function(y, seasons = list(), trend = list(), lowpass = list(),
     seasonal = fit$seasonal,
     remainder = remainder,
     weights = fit$weights,
+    iterations = fit$iterations,
     windows = list(
       trend = t.window,
       seasonal = as.double(ifelse(as.logical(spec$periodic), Inf, spec$window)),
@@ -148,6 +162,10 @@ stl_engine <- function(y, seasons = list(), trend = list(), lowpass = list(),
     jumps = list(trend = t.jump, seasonal = as.integer(spec$jump), lowpass = as.integer(spec$l.jump))
   )
 }
+
+# Default convergence tolerance for backfitting multiple seasonal components:
+# the largest change in any component relative to its range.
+stl_default_tol <- 1e-3
 
 # Default trend window without seasonality. STL's rule for the trend window,
 # nextodd(ceiling(1.5 * period / (1 - 1.5 / s.window))), gives a window of 3

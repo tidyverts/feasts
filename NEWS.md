@@ -20,10 +20,13 @@ the times and durations returned by feasts.
     `trend()` options are respected (#146). This also changes `feat_stl()`
     for non-seasonal series. The default trend window is a tenth of the
     series length.
-  * Multiple seasonal components are now estimated jointly within each
-    iteration of STL's inner loop, rather than by repeatedly calling
-    `stats::stl()`. `iterations` now sets the number of inner loop
-    iterations.
+  * Multiple seasonal components are now estimated jointly by backfitting
+    within STL's inner loop, which iterates until the components converge,
+    rather than by repeatedly calling `stats::stl()`. Any fixed pattern that
+    a longer seasonal period shares with a shorter one (e.g. a daily pattern
+    within a weekly period) now belongs to the shorter period's component, so
+    the decomposition is unique. `iterations` now sets the number of inner
+    loop iterations.
   * Periodic seasonality is estimated within the decomposition, so the
     seasonal component is exactly periodic and consistent with the trend.
   * Robust decompositions use an exact median for the robustness weights,

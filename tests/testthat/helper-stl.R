@@ -72,23 +72,47 @@ ref_rwt <- function(y, fit){
   ifelse(r <= 0.001 * cmad, 1, ifelse(r <= 0.999 * cmad, (1 - (r / cmad)^2)^2, 0))
 }
 
+# Remove the fixed pattern of period np: centred (weighted) cycle-subseries means
+ref_remove_fixed <- function(x, np, rw = NULL){
+  phase <- (seq_along(x) - 1) %% np
+  w <- rw %||% rep(1, length(x))
+  m <- vapply(split(seq_along(x), phase), function(i){
+    if (sum(w[i]) > 0) sum(w[i] * x[i]) / sum(w[i]) else mean(x[i])
+  }, numeric(1))
+  x - unname(m - mean(m))[phase + 1]
+}
+
+ref_gcd <- function(a, b) if (b == 0) a else ref_gcd(b, a %% b)
+
+ref_rel_change <- function(prev, cur){
+  d <- max(abs(cur - prev))
+  if (d == 0) 0 else d / diff(range(cur))
+}
+
 # seasons: list of lists with np, ns, isdeg, nsjump, periodic, nl, ildeg,
 # nljump, in order of increasing period.
-ref_stl <- function(y, seasons, nt, itdeg, ntjump, inner, outer){
+ref_stl <- function(y, seasons, nt, itdeg, ntjump, inner, outer, tol = 0){
   n <- length(y)
   trend <- numeric(n)
   seas <- lapply(seasons, function(s) numeric(n))
   rw <- NULL
   for (o in 0:outer) {
     for (it in seq_len(inner)) {
+      prev <- c(list(trend), seas)
       for (k in seq_along(seasons)) {
         s <- seasons[[k]]
         detrended <- y - trend - Reduce(`+`, seas[-k], numeric(n))
         C <- ref_cycle_subseries(detrended, s$np, s$ns, s$isdeg, s$nsjump, s$periodic, rw)
         L <- ref_stless(ref_ma(ref_ma(ref_ma(C, s$np), s$np), 3), s$nl, s$ildeg, s$nljump)
-        seas[[k]] <- C[s$np + seq_len(n)] - L
+        sk <- C[s$np + seq_len(n)] - L
+        for (j in seq_len(k - 1)) {
+          g <- ref_gcd(seasons[[j]]$np, s$np)
+          if (g > 1) sk <- ref_remove_fixed(sk, g, rw)
+        }
+        seas[[k]] <- sk
       }
       trend <- ref_stless(y - Reduce(`+`, seas, numeric(n)), nt, itdeg, ntjump, rw)
+      if (tol > 0 && max(unlist(Map(ref_rel_change, prev, c(list(trend), seas)))) <= tol) break
     }
     if (o < outer) rw <- ref_rwt(y, trend + Reduce(`+`, seas, numeric(n)))
   }
@@ -96,7 +120,7 @@ ref_stl <- function(y, seasons, nt, itdeg, ntjump, inner, outer){
 }
 
 # Spec for ref_stl() from the windows, degrees and jumps resolved by stl_engine()
-ref_stl_from_engine <- function(y, fit, seasons, inner, outer){
+ref_stl_from_engine <- function(y, fit, seasons, inner, outer, tol = 0){
   seasons <- seasons[order(vapply(seasons, `[[`, numeric(1), "period"))]
   specs <- lapply(seq_along(seasons), function(k){
     list(np = as.integer(seasons[[k]]$period),
@@ -107,7 +131,7 @@ ref_stl_from_engine <- function(y, fit, seasons, inner, outer){
          nljump = fit$jumps$lowpass[[k]])
   })
   ref_stl(y, specs, fit$windows$trend, fit$degrees$trend, fit$jumps$trend,
-          inner, outer)
+          inner, outer, tol = tol)
 }
 
 # Robustness weights from an exact median, given the fit of the previous

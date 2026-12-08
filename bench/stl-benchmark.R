@@ -55,6 +55,8 @@ multi <- do.call(rbind, lapply(c(48 * 7 * 4, 48 * 7 * 20), function(n){
   res <- bench::mark(
     legacy = legacy_estimate_stl(y, list(), list(d = list(period = 48), w = list(period = 336)), list()),
     feasts = stl_engine(y, list(d = list(period = 48, window = 11), w = list(period = 336, window = 15))),
+    feasts_inner2 = stl_engine(y, list(d = list(period = 48, window = 11), w = list(period = 336, window = 15)),
+                               inner = 2),
     check = FALSE, min_iterations = 10
   )
   summarise_bench("multiple", n, FALSE, res)

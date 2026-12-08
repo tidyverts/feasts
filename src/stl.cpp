@@ -12,6 +12,10 @@
 //   * Seasonal components are estimated in turn within each inner iteration,
 //     each from the series with the trend and all other seasonal components
 //     removed (a backfitting extension of step 1 of the inner loop).
+//     Each seasonal component also has removed from it any fixed pattern it
+//     shares with a shorter period, in the same way that the low-pass filter
+//     removes the trend from it, so that the decomposition is unique.
+//   * The inner loop may iterate until the components converge (backfitting).
 //   * With no seasonal components the inner loop reduces to loess smoothing of
 //     the trend, still with optional robustness iterations.
 //   * Periodic seasonality is estimated within the loop as the (robustness
@@ -41,6 +45,8 @@ inline int odd_window(int x) {
   x = std::max(3, x);
   return (x % 2 == 0) ? x + 1 : x;
 }
+
+inline int gcd(int a, int b) { return b == 0 ? a : gcd(b, a % b); }
 
 inline double cube(double x) { return x * x * x; }
 
@@ -221,6 +227,33 @@ void stlss_periodic(const double* y, int n, int np, bool use_rw,
   }
 }
 
+// Remove the fixed pattern of period np from x (length n): the (weighted) mean
+// of each cycle-subseries, less the average of these means. This is the
+// periodic seasonal smoother followed by the low-pass filter, which reduces to
+// the average of the means for a periodic series, computed directly.
+// means is workspace of at least length np.
+void remove_fixed_pattern(double* x, int n, int np, bool use_rw,
+                          const double* rw, std::vector<double>& means) {
+  double total = 0.;
+  for (int j = 0; j < np; ++j) {
+    double sw = 0., swx = 0., sx = 0.;
+    int k = 0;
+    for (int i = j; i < n; i += np, ++k) {
+      double w = use_rw ? rw[i] : 1.;
+      sw += w;
+      swx += w * x[i];
+      sx += x[i];
+    }
+    means[j] = (sw > 0.) ? swx / sw : sx / k;
+    total += means[j];
+  }
+  total /= np;
+  for (int j = 0; j < np; ++j) {
+    double m = means[j] - total;
+    for (int i = j; i < n; i += np) x[i] -= m;
+  }
+}
+
 // Robustness weights: Tukey's biweight of residuals scaled by 6 * MAD.
 void stlrwt(const double* y, int n, const double* fit, double* rw,
             std::vector<double>& abs_res) {
@@ -285,7 +318,7 @@ struct components {
 void inner_step(const double* y, int n, const std::vector<season_spec>& spec,
                 int nt, int t_degree, int ntjump, bool use_rw,
                 const double* rw, components& comp, std::vector<double>& x,
-                workspace& ws) {
+                std::vector<double>& tmp, workspace& ws) {
   const int nseas = spec.size();
   for (int k = 0; k < nseas; ++k) {
     // Step 1: detrend (and remove the other seasonal components)
@@ -296,6 +329,18 @@ void inner_step(const double* y, int n, const std::vector<season_spec>& spec,
     }
     // Steps 2-4: seasonal smoothing
     seasonal_smooth(spec[k], x.data(), n, use_rw, rw, comp.season[k].data(), ws);
+    // A longer seasonal period can represent any fixed pattern it shares with
+    // a shorter one: a fixed pattern whose period is their greatest common
+    // divisor (e.g. a daily pattern within a weekly one). Just as the low-pass
+    // filter removes the trend from each seasonal component, remove such
+    // shared patterns from the longer period's component, so they belong to
+    // the shorter one. This is a projection, so it removes nothing that the
+    // shorter seasonal component cannot represent, but without it the
+    // decomposition is not unique and backfitting does not converge.
+    for (int j = 0; j < k; ++j) {
+      int g = gcd(spec[j].np, spec[k].np);
+      if (g > 1) remove_fixed_pattern(comp.season[k].data(), n, g, use_rw, rw, tmp);
+    }
   }
   // Step 5: deseasonalising
   for (int i = 0; i < n; ++i) {
@@ -307,16 +352,35 @@ void inner_step(const double* y, int n, const std::vector<season_spec>& spec,
          ws.w3.data());
 }
 
+// Largest change in a component relative to its range, as in the convergence
+// criterion of the robustness iterations in Cleveland et al.'s stlez.
+double relative_change(const std::vector<double>& prev,
+                       const std::vector<double>& cur) {
+  double mx = cur[0], mn = cur[0], dif = 0.;
+  for (std::size_t i = 0; i < cur.size(); ++i) {
+    mx = std::max(mx, cur[i]);
+    mn = std::min(mn, cur[i]);
+    dif = std::max(dif, std::fabs(cur[i] - prev[i]));
+  }
+  if (dif == 0.) return 0.;
+  return (mx > mn) ? dif / (mx - mn) : R_PosInf;
+}
+
 }  // namespace
 
 // STL decomposition of y with any number of seasonal components.
+//
+// The inner loop runs `inner` iterations, or if tol > 0, at most `inner`
+// iterations, stopping once no component changes by more than tol relative to
+// its range.
 [[cpp11::register]]
 cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::integers period,
                               cpp11::integers s_window, cpp11::integers s_degree,
                               cpp11::integers s_jump, cpp11::logicals s_periodic,
                               int t_window, int t_degree, int t_jump,
                               cpp11::integers l_window, cpp11::integers l_degree,
-                              cpp11::integers l_jump, int inner, int outer) {
+                              cpp11::integers l_jump, int inner, int outer,
+                              double tol) {
   const int n = y.size();
   const int nseas = period.size();
   if (s_window.size() != nseas || s_degree.size() != nseas ||
@@ -344,22 +408,35 @@ cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::integers period,
   }
   const int nt = odd_window(t_window);
   const int ntjump = std::max(1, t_jump);
+  const bool converge = tol > 0.;
   // Without seasonal components the trend is smoothed from the series itself,
   // so further inner iterations would repeat the first.
   if (nseas == 0) inner = std::min(inner, 1);
 
   std::vector<double> yv(y.begin(), y.end());
-  components out(n, nseas);
-  std::vector<double> rw(n, 1.), fit(n), abs_res(n), x(n);
+  components out(n, nseas), prev(converge ? n : 0, nseas);
+  std::vector<double> rw(n, 1.), fit(n), abs_res(n), x(n), tmp(n);
   workspace ws(n + 2 * max_np);
+  cpp11::writable::integers iterations;
 
   bool use_rw = false;
   for (int o = 0;; ++o) {
     // Inner loop
-    for (int it = 0; it < inner; ++it) {
+    int it = 0;
+    while (it < inner) {
+      if (converge) prev = out;
       inner_step(yv.data(), n, spec, nt, t_degree, ntjump, use_rw, rw.data(),
-                 out, x, ws);
+                 out, x, tmp, ws);
+      ++it;
+      if (converge) {
+        double change = relative_change(prev.trend, out.trend);
+        for (int k = 0; k < nseas; ++k) {
+          change = std::max(change, relative_change(prev.season[k], out.season[k]));
+        }
+        if (change <= tol) break;
+      }
     }
+    iterations.push_back(it);
 
     if (o >= outer) break;
     // Outer loop: update robustness weights
@@ -380,6 +457,7 @@ cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::integers period,
   return cpp11::writable::list({
     "seasonal"_nm = seasonal,
     "trend"_nm = cpp11::writable::doubles(out.trend.begin(), out.trend.end()),
-    "weights"_nm = cpp11::writable::doubles(rw.begin(), rw.end())
+    "weights"_nm = cpp11::writable::doubles(rw.begin(), rw.end()),
+    "iterations"_nm = iterations
   });
 }

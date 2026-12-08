@@ -120,9 +120,10 @@ test_that("R reference implementation is equivalent to stats::stl()", {
   }
 })
 
-expect_stl_equal_ref <- function(y, seasons = list(), ..., inner = 2, outer = 0){
-  fit <- stl_engine(y, seasons, ..., inner = inner, outer = outer)
-  ref <- ref_stl_from_engine(y, fit, seasons, inner, outer)
+expect_stl_equal_ref <- function(y, seasons = list(), ..., inner = 2, outer = 0,
+                                 tol = NULL){
+  fit <- stl_engine(y, seasons, ..., inner = inner, outer = outer, tol = tol)
+  ref <- ref_stl_from_engine(y, fit, seasons, inner, outer, tol = tol %||% 0)
   expect_equal(fit$trend, ref$trend, tolerance = 1e-10)
   expect_equal(unname(fit$seasonal), ref$seasonal, tolerance = 1e-10)
   expect_equal(fit$weights, ref$weights, tolerance = 1e-10)
@@ -158,6 +159,39 @@ test_that("Multiple seasonal STL matches the reference implementation", {
   expect_stl_equal_ref(y, list(list(period = 3, window = 9), list(period = 4, window = 11),
                                list(period = 12, window = 15)),
                        trend = list(window = 31), lowpass = list(degree = 0))
+  # Iterating until convergence, also with non-nested periods
+  fit <- expect_stl_equal_ref(y, list(list(period = 12, window = 15), list(period = 4, window = 11)),
+                              inner = 100, tol = 1e-6)
+  expect_lt(fit$iterations, 100)
+  expect_stl_equal_ref(y, list(list(period = 5, window = 11), list(period = 12, window = 15),
+                               list(period = 6, window = 7)),
+                       inner = 100, tol = 1e-4, robust = TRUE, outer = 2)
+})
+
+test_that("Multiple seasonal components are separated and converge", {
+  set.seed(15)
+  n <- 12 * 4 * 6
+  t <- seq_len(n)
+  # A weekly-like period 12 containing a daily-like period 4 pattern
+  y <- rep(c(3, -1, 0, -2), length.out = n) + rep(c(1:6, 6:1) - 3.5, length.out = n) +
+    t / 100 + rnorm(n, sd = 0.2)
+  seasons <- list(list(period = 4, window = 11), list(period = 12, window = 15))
+  fit <- stl_engine(y, seasons, inner = 1000, tol = 1e-10)
+  expect_lt(fit$iterations, 1000)
+  # The longer seasonal component has no fixed period 4 pattern
+  long <- fit$seasonal[[2]]
+  expect_equal(ave(long, (t - 1) %% 4) - mean(long), numeric(n), tolerance = 1e-8)
+
+  # Iterates to convergence by default
+  default <- stl_engine(y, seasons)
+  expect_gt(default$iterations, 2)
+  expect_equal(default$seasonal, fit$seasonal, tolerance = 1e-2)
+  # but a fixed number of iterations can be given
+  expect_equal(stl_engine(y, seasons, inner = 2)$iterations, 2L)
+
+  # Without seasons, one inner iteration suffices
+  expect_equal(stl_engine(y, inner = 5)$iterations, 1L)
+  expect_equal(stl_engine(y, inner = 5)$trend, stl_engine(y)$trend)
 })
 
 # ---- Engine behaviour ----------------------------------------------------------

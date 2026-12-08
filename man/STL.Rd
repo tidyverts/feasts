@@ -10,10 +10,15 @@ STL(formula, iterations = NULL, ...)
 \item{formula}{Decomposition specification (see "Specials" section).}
 
 \item{iterations}{Number of inner loop iterations, in which the seasonal
-components and trend are each re-estimated. Defaults to 2, or 1 if \code{robust = TRUE} (as in \code{\link[stats:stl]{stats::stl()}}).}
+components and trend are each re-estimated. Defaults to 2, or 1 if \code{robust = TRUE} (as in \code{\link[stats:stl]{stats::stl()}}). With multiple seasonal components the
+default is instead to iterate until the components converge (at most 100
+iterations).}
 
 \item{...}{Other arguments for the decomposition: \code{robust} (logical) to use
-robustness weights, \code{outer} for the number of robustness iterations, and
+robustness weights, \code{outer} for the number of robustness iterations, \code{tol}
+to iterate the inner loop until no component changes by more than \code{tol}
+relative to its range (0.001 by default with multiple seasonal components;
+\code{iterations} is then the maximum number of iterations), and
 \code{\link[stats:stl]{stats::stl()}} style arguments (such as \code{s.window} or \code{t.degree}), which give
 defaults for the \code{season()}, \code{trend()} and \code{lowpass()} specials.}
 }
@@ -33,6 +38,16 @@ series to estimate the trend. With a single seasonal component this is
 identical to \code{\link[stats:stl]{stats::stl()}}, and with no seasonal components the trend is
 estimated with loess. Robustness iterations reweight observations based on
 the remainder of the full decomposition.
+
+With multiple seasonal components, the inner loop iterates until the
+components converge (backfitting), rather than STL's fixed two iterations.
+A longer seasonal period can represent any fixed pattern that it shares
+with a shorter one (a weekly pattern can contain a daily pattern), so just
+as the low-pass filter removes the trend from each seasonal component, these
+shared patterns (those with period equal to the greatest common divisor of
+the two periods) are removed from the longer period's seasonal component.
+This makes the decomposition unique: a pattern that repeats in every cycle
+of a shorter period belongs to that period's seasonal component.
 
 The decomposition differs from \code{\link[stats:stl]{stats::stl()}} in two respects. Periodic
 (fixed) seasonality is estimated within each iteration as the average of

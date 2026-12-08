@@ -49,7 +49,7 @@ specials_stl <- fabletools::new_specials(
 
 estimate_stl <- function(y, trend.args, season.args, lowpass.args,
                          iterations = NULL, robust = FALSE,
-                         inner = NULL, outer = NULL, ...){
+                         inner = NULL, outer = NULL, tol = NULL, ...){
   # stats::stl() style arguments (e.g. `t.window`) give defaults for the specials
   dots <- list(...)
   stl_args <- paste0(rep(c("s.", "t.", "l."), each = 3), c("window", "degree", "jump"))
@@ -80,7 +80,7 @@ estimate_stl <- function(y, trend.args, season.args, lowpass.args,
     y, seasons = season.args,
     trend = component_args(trend.args, "t."),
     lowpass = component_args(lowpass.args, "l."),
-    robust = robust, inner = inner, outer = outer
+    robust = robust, inner = inner, outer = outer, tol = tol
   )
 
   seas <- fit$seasonal
@@ -92,7 +92,8 @@ estimate_stl <- function(y, trend.args, season.args, lowpass.args,
     list2(trend = fit$trend, !!!seas, remainder = fit$remainder,
           season_adjust = deseas),
     windows = c(trend_window = as.double(windows$trend), season_windows,
-                lowpass_window = lowpass_window)
+                lowpass_window = lowpass_window),
+    iterations = fit$iterations
   )
 }
 
@@ -128,7 +129,8 @@ train_stl <- function(.data, formula, specials, iterations = NULL, ...){
     list(decomposition = decomposition,
          response = measured_vars(.data), method = "STL",
          seasons = seasonalities, aliases = aliases,
-         windows = attr(dcmp, "windows")
+         windows = attr(dcmp, "windows"),
+         iterations = attr(dcmp, "iterations")
     ),
     class = "stl_decomposition"
   )
@@ -260,6 +262,16 @@ model_sum.stl_decomposition <- function(x){
 #' estimated with loess. Robustness iterations reweight observations based on
 #' the remainder of the full decomposition.
 #'
+#' With multiple seasonal components, the inner loop iterates until the
+#' components converge (backfitting), rather than STL's fixed two iterations.
+#' A longer seasonal period can represent any fixed pattern that it shares
+#' with a shorter one (a weekly pattern can contain a daily pattern), so just
+#' as the low-pass filter removes the trend from each seasonal component, these
+#' shared patterns (those with period equal to the greatest common divisor of
+#' the two periods) are removed from the longer period's seasonal component.
+#' This makes the decomposition unique: a pattern that repeats in every cycle
+#' of a shorter period belongs to that period's seasonal component.
+#'
 #' The decomposition differs from [stats::stl()] in two respects. Periodic
 #' (fixed) seasonality is estimated within each iteration as the average of
 #' each cycle-subseries, rather than by averaging the seasonal component after
@@ -269,9 +281,14 @@ model_sum.stl_decomposition <- function(x){
 #' @inheritParams classical_decomposition
 #' @param iterations Number of inner loop iterations, in which the seasonal
 #' components and trend are each re-estimated. Defaults to 2, or 1 if `robust
-#' = TRUE` (as in [stats::stl()]).
+#' = TRUE` (as in [stats::stl()]). With multiple seasonal components the
+#' default is instead to iterate until the components converge (at most 100
+#' iterations).
 #' @param ... Other arguments for the decomposition: `robust` (logical) to use
-#' robustness weights, `outer` for the number of robustness iterations, and
+#' robustness weights, `outer` for the number of robustness iterations, `tol`
+#' to iterate the inner loop until no component changes by more than `tol`
+#' relative to its range (0.001 by default with multiple seasonal components;
+#' `iterations` is then the maximum number of iterations), and
 #' [stats::stl()] style arguments (such as `s.window` or `t.degree`), which give
 #' defaults for the `season()`, `trend()` and `lowpass()` specials.
 #'
