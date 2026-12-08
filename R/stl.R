@@ -28,7 +28,15 @@ specials_stl <- fabletools::new_specials(
     period <- get_frequencies(period, self$data, .auto = "all")
     if(is.null(names(period))) names(period) <- nm
     # STL needs more than two periods to estimate seasonality
-    period <- period[NROW(self$data) > 2 * stl_round_period(period)]
+    keep <- NROW(self$data) > 2 * stl_round_period(period)
+    # Only warn about requested periods, not those chosen from the data
+    if(!is.null(nm) && !all(keep)){
+      rlang::warn(sprintf(
+        "Seasonality with period %s was not estimated, as it needs more than two periods of data (the series has %i observations).",
+        paste(names(period)[!keep], collapse = ", "), NROW(self$data)
+      ))
+    }
+    period <- period[keep]
     if(!is.null(period)){
       map(period, function(.x) c(period = .x, args))
     }
@@ -396,7 +404,7 @@ model_sum.stl_decomposition <- function(x){
 #' }
 #'
 #' \tabular{ll}{
-#'   `period` \tab The periodic nature of the seasonality. This can be either a number indicating the number of observations in each seasonal period, or text to indicate the duration of the seasonal window (for example, annual seasonality would be "1 year").\cr
+#'   `period` \tab The periodic nature of the seasonality. This can be either a number indicating the number of observations in each seasonal period, or text to indicate the duration of the seasonal window (for example, annual seasonality would be "1 year"). Seasonality is only estimated if the series has more than two periods of observations, with a warning if a specified period is dropped for this reason.\cr
 #'   `window` \tab The span (in lags) of the loess window, which should be odd. If the `window` is set to `"periodic"` or `Inf`, the seasonal pattern will be fixed (non-integer periods are rounded down for this). The window size should be odd and at least 7, according to Cleveland et al. The default (NULL) will choose an appropriate default, for a dataset with one seasonal pattern this would be 11, the second larger seasonal window would be 15, then 19, 23, ... onwards.\cr
 #'   `degree` \tab The degree of locally-fitted polynomial. Should be zero or one. \cr
 #'   `jump`   \tab Integers at least one to increase speed of the respective smoother. Linear interpolation happens between every `jump`th value.

@@ -634,11 +634,24 @@ test_that("STL needs more than two periods for seasonality", {
   expect_false("season_year" %in% names(dcmp(24)))
   expect_true("season_year" %in% names(dcmp(25)))
 
+  # Automatically chosen periods are dropped without warning
+  expect_warning(dcmp(24), NA)
+  expect_warning(dcmp(24, value ~ season(window = "periodic")), NA)
+
+  # but there is a warning if the period was specified
+  for (n in c(23, 24)) {
+    expect_warning(out <- dcmp(n, value ~ season(12)), "period 12 was not estimated")
+    expect_false("season_12" %in% names(out))
+  }
+  expect_warning(dcmp(24, value ~ season("year")), "period year was not estimated")
+  expect_warning(dcmp(25, value ~ season(12)), NA)
+
   # Only the seasonality with too few observations is dropped
-  out <- dcmp(24, value ~ season(4) + season(12))
+  expect_warning(out <- dcmp(24, value ~ season(4) + season(12)), "period 12 was")
   expect_true("season_4" %in% names(out))
   expect_false("season_12" %in% names(out))
 
   # Including periods which are an integer up to rounding error
-  expect_length(grep("^season_[0-9]", names(dcmp(14, value ~ season(49 * (1/49) * 7)))), 0)
+  expect_warning(out <- dcmp(14, value ~ season(49 * (1/49) * 7)), "not estimated")
+  expect_length(grep("^season_[0-9]", names(out)), 0)
 })
