@@ -6,16 +6,16 @@
 #include <R_ext/Visibility.h>
 
 // stl.cpp
-cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::doubles_matrix<> xreg, cpp11::integers period, cpp11::integers s_window, cpp11::integers s_degree, cpp11::integers s_jump, cpp11::logicals s_periodic, int t_window, int t_degree, int t_jump, cpp11::integers l_window, cpp11::integers l_degree, cpp11::integers l_jump, int inner, int outer, double tol);
-extern "C" SEXP _feasts_stl_cpp(SEXP y, SEXP xreg, SEXP period, SEXP s_window, SEXP s_degree, SEXP s_jump, SEXP s_periodic, SEXP t_window, SEXP t_degree, SEXP t_jump, SEXP l_window, SEXP l_degree, SEXP l_jump, SEXP inner, SEXP outer, SEXP tol) {
+cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::doubles_matrix<> xreg, cpp11::integers x_window, cpp11::integers x_degree, cpp11::integers x_jump, cpp11::integers period, cpp11::integers s_window, cpp11::integers s_degree, cpp11::integers s_jump, cpp11::logicals s_periodic, int t_window, int t_degree, int t_jump, cpp11::integers l_window, cpp11::integers l_degree, cpp11::integers l_jump, int inner, int outer, double tol);
+extern "C" SEXP _feasts_stl_cpp(SEXP y, SEXP xreg, SEXP x_window, SEXP x_degree, SEXP x_jump, SEXP period, SEXP s_window, SEXP s_degree, SEXP s_jump, SEXP s_periodic, SEXP t_window, SEXP t_degree, SEXP t_jump, SEXP l_window, SEXP l_degree, SEXP l_jump, SEXP inner, SEXP outer, SEXP tol) {
   BEGIN_CPP11
-    return cpp11::as_sexp(stl_cpp(cpp11::as_cpp<cpp11::decay_t<cpp11::doubles>>(y), cpp11::as_cpp<cpp11::decay_t<cpp11::doubles_matrix<>>>(xreg), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(period), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(s_window), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(s_degree), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(s_jump), cpp11::as_cpp<cpp11::decay_t<cpp11::logicals>>(s_periodic), cpp11::as_cpp<cpp11::decay_t<int>>(t_window), cpp11::as_cpp<cpp11::decay_t<int>>(t_degree), cpp11::as_cpp<cpp11::decay_t<int>>(t_jump), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(l_window), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(l_degree), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(l_jump), cpp11::as_cpp<cpp11::decay_t<int>>(inner), cpp11::as_cpp<cpp11::decay_t<int>>(outer), cpp11::as_cpp<cpp11::decay_t<double>>(tol)));
+    return cpp11::as_sexp(stl_cpp(cpp11::as_cpp<cpp11::decay_t<cpp11::doubles>>(y), cpp11::as_cpp<cpp11::decay_t<cpp11::doubles_matrix<>>>(xreg), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(x_window), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(x_degree), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(x_jump), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(period), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(s_window), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(s_degree), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(s_jump), cpp11::as_cpp<cpp11::decay_t<cpp11::logicals>>(s_periodic), cpp11::as_cpp<cpp11::decay_t<int>>(t_window), cpp11::as_cpp<cpp11::decay_t<int>>(t_degree), cpp11::as_cpp<cpp11::decay_t<int>>(t_jump), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(l_window), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(l_degree), cpp11::as_cpp<cpp11::decay_t<cpp11::integers>>(l_jump), cpp11::as_cpp<cpp11::decay_t<int>>(inner), cpp11::as_cpp<cpp11::decay_t<int>>(outer), cpp11::as_cpp<cpp11::decay_t<double>>(tol)));
   END_CPP11
 }
 
 extern "C" {
 static const R_CallMethodDef CallEntries[] = {
-    {"_feasts_stl_cpp", (DL_FUNC) &_feasts_stl_cpp, 16},
+    {"_feasts_stl_cpp", (DL_FUNC) &_feasts_stl_cpp, 19},
     {NULL, NULL, 0}
 };
 }

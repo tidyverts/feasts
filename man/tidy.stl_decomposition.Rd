@@ -15,7 +15,8 @@
 A \code{\link[tibble:tibble]{tibble::tibble()}} with columns \code{term} and \code{estimate}, and one
 row for each regressor. Coefficients of regressors that are linearly
 dependent on others (after removing their trend and seasonal components)
-are \code{NA}.
+are \code{NA}, as are time-varying coefficients (whose effects are components
+of the decomposition).
 }
 \description{
 Returns the estimated coefficients of the regressors included in an STL

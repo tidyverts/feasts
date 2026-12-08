@@ -43,9 +43,17 @@ specials_stl <- fabletools::new_specials(
       set_names(args, paste0("l.", names(args)))
     }
   },
-  # Regressors are coded with an intercept (e.g. treatment contrasts for
-  # factors), which is then dropped as the trend gives the level of the series
-  xreg = fabletools::special_xreg(),
+  xreg = function(..., window = NULL, degree = NULL, jump = NULL){
+    # Regressors are coded with an intercept (e.g. treatment contrasts for
+    # factors), which is then dropped as the trend gives the level of the series
+    model_matrix <- fabletools::special_xreg()
+    environment(model_matrix) <- environment()
+    x <- model_matrix(...)
+    x <- x[, colnames(x) != "(Intercept)", drop = FALSE]
+    if (NCOL(x) > 0) {
+      list(x = x, window = window, degree = degree, jump = jump)
+    }
+  },
 
   .required_specials = c("trend", "season", "lowpass")
 )
@@ -90,6 +98,7 @@ estimate_stl <- function(y, trend.args, season.args, lowpass.args, xreg = NULL,
   effects <- as.list(as.data.frame(fit$xreg))
   names(effects) <- sprintf("xreg_%s", names(effects))
   windows <- fit$windows
+  xreg_windows <- set_names(as.double(windows$xreg), sprintf("xreg_%s_window", names(windows$xreg)))
   season_windows <- set_names(windows$seasonal, sprintf("%s_window", names(seas)))
   lowpass_window <- if (length(seas) > 0) as.double(windows$lowpass[[length(seas)]]) else NA_real_
   deseas <- y - Reduce(`+`, seas, 0)
@@ -97,7 +106,7 @@ estimate_stl <- function(y, trend.args, season.args, lowpass.args, xreg = NULL,
     list2(trend = fit$trend, !!!seas, !!!effects, remainder = fit$remainder,
           season_adjust = deseas),
     windows = c(trend_window = as.double(windows$trend), season_windows,
-                lowpass_window = lowpass_window),
+                lowpass_window = lowpass_window, xreg_windows),
     coefficients = fit$coefficients,
     iterations = fit$iterations
   )
@@ -112,10 +121,7 @@ train_stl <- function(.data, formula, specials, iterations = NULL, ...){
   season.args <- unlist(specials$season, recursive = FALSE)
   season.args <- Filter(function(x) x[["period"]] > 1, season.args)
   lowpass.args <- specials$lowpass[[1]]
-  # The trend gives the level of the series, so an intercept is not estimable
-  xreg <- lapply(specials$xreg, function(x) x[, colnames(x) != "(Intercept)", drop = FALSE])
-  xreg <- do.call(cbind, xreg)
-  if (NCOL(xreg) == 0) xreg <- NULL
+  xreg <- Filter(Negate(is.null), specials$xreg)
 
   dcmp <- estimate_stl(y, trend.args, season.args, lowpass.args, xreg = xreg,
                        iterations = iterations, ...)
@@ -128,7 +134,7 @@ train_stl <- function(.data, formula, specials, iterations = NULL, ...){
     x[c("period", "base")]
   })
   names(seasonalities) <- seas_cols
-  xreg_cols <- if (!is.null(xreg)) sprintf("xreg_%s", colnames(xreg))
+  xreg_cols <- grep("^xreg_", names(dcmp), value = TRUE)
 
   add_terms <- function(x) reduce(syms(x), function(x, y) call2("+", x, y))
   aliases <- list2(
@@ -167,9 +173,11 @@ components.stl_decomposition <- function(object, ...){
 #' @return A one row [`tibble::tibble()`] with columns:
 #' \describe{
 #'   \item{trend_window}{The window used to estimate the trend.}
-#'   \item{season_*_window}{The window used for each seasonal component. This
+#'   \item{`season_*_window`}{The window used for each seasonal component. This
 #'   is `Inf` for periodic (fixed) seasonality.}
 #'   \item{lowpass_window}{The window used for the low-pass filter.}
+#'   \item{`xreg_*_window`}{The window used for the coefficient of each
+#'   regressor. This is `Inf` for a constant coefficient.}
 #' }
 #' With multiple seasonal components, the low-pass window is that used for the
 #' seasonal component with the longest period. Non-seasonal series have no
@@ -198,7 +206,8 @@ glance.stl_decomposition <- function(x, ...){
 #' @return A [`tibble::tibble()`] with columns `term` and `estimate`, and one
 #' row for each regressor. Coefficients of regressors that are linearly
 #' dependent on others (after removing their trend and seasonal components)
-#' are `NA`.
+#' are `NA`, as are time-varying coefficients (whose effects are components
+#' of the decomposition).
 #'
 #' @examples
 #' us_deaths <- as_tsibble(USAccDeaths)
@@ -324,6 +333,19 @@ model_sum.stl_decomposition <- function(x){
 #' the trend represents the level of the series. The coefficients are given by
 #' [`tidy()`][tidy.stl_decomposition].
 #'
+#' Regressors have constant coefficients by default. With a finite `window`
+#' in `xreg()`, their coefficients instead vary smoothly over time: each
+#' regressor's effect is \eqn{x_t \beta(t)}, where \eqn{\beta(t)} is
+#' estimated by loess (as a varying coefficient, Cleveland, Grosse and Shyu,
+#' 1991) of the series' remainder on the regressor's remainder, with the same
+#' tricube and robustness weights as STL's other smoothers. A constant
+#' coefficient is the limit of an infinite window. As the coefficient is
+#' estimated from the regressor's variation about its own trend and
+#' seasonality, it is poorly determined where the regressor varies little
+#' (such as long after a step change), so there each local fit is shrunk
+#' towards the constant coefficient. The trend and seasonal components are
+#' those of the series with the regressors' effects removed.
+#'
 #' The decomposition differs from [stats::stl()] in two respects. Periodic
 #' (fixed) seasonality is estimated within each iteration as the average of
 #' each cycle-subseries, rather than by averaging the seasonal component after
@@ -394,11 +416,14 @@ model_sum.stl_decomposition <- function(x){
 #' estimated jointly with the trend and seasonal components. Terms outside of
 #' the other specials are also treated as regressors.
 #' \preformatted{
-#' xreg(...)
+#' xreg(..., window = NULL, degree = NULL, jump = NULL)
 #' }
 #'
 #' \tabular{ll}{
 #'   `...` \tab Bare expressions for the regressors, as for [stats::model.matrix()]. The effect of each column of the model matrix is the component `xreg_<column>`. \cr
+#'   `window` \tab The span (in lags) of the loess window for time-varying coefficients, which should be odd. The default (NULL), or `Inf`, gives constant coefficients. A time-varying coefficient should usually vary more slowly than the trend, so its window should be longer than the trend window. \cr
+#'   `degree` \tab The degree of the coefficients' locally-fitted polynomial in time, zero or one (the default). \cr
+#'   `jump`   \tab Integers at least one to increase speed of the smoother. Linear interpolation of the coefficients happens between every `jump`th value.
 #' }
 #' }
 #'
@@ -407,15 +432,19 @@ model_sum.stl_decomposition <- function(x){
 #'
 #' P. Speckman (1988) Kernel smoothing in partial linear models. Journal of the Royal Statistical Society, Series B, 50(3), 413–436.
 #'
+#' W. S. Cleveland, E. Grosse and W. M. Shyu (1991) Local regression models. Chapter 8 of Statistical Models in S, eds J. M. Chambers and T. J. Hastie, Wadsworth & Brooks/Cole.
+#'
 #' @examples
 #' as_tsibble(USAccDeaths) %>%
 #'   model(STL(value ~ trend(window = 10))) %>%
 #'   components()
 #'
-#' # Multiple seasonality, with the effect of temperature
+#' # Multiple seasonality, with an effect of temperature that varies over time
+#' # (with a window of two weeks)
 #' elec <- tsibbledata::vic_elec[1:(48*7*8),]
 #' elec %>%
-#'   model(STL(Demand ~ season(period = "day") + season(period = "week") + Temperature)) %>%
+#'   model(STL(Demand ~ season(period = "day") + season(period = "week") +
+#'               xreg(Temperature, window = 48*7*2 + 1))) %>%
 #'   components()
 #'
 #' @importFrom stats ts stl

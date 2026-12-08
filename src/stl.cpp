@@ -16,8 +16,9 @@
 //     shares with a shorter period, in the same way that the low-pass filter
 //     removes the trend from it, so that the decomposition is unique.
 //   * The inner loop may iterate until the components converge (backfitting).
-//   * Linear regression terms are estimated jointly with the components by
-//     double residual regression.
+//   * Linear regression terms are estimated jointly with the components, by
+//     (local) regression of the series' remainder on the regressors'
+//     remainders, with constant or time-varying coefficients.
 //   * With no seasonal components the inner loop reduces to loess smoothing of
 //     the trend, still with optional robustness iterations.
 //   * Periodic seasonality is estimated within the loop as the (robustness
@@ -41,6 +42,16 @@ struct season_spec {
   int nl;         // low-pass window
   int ildeg;      // low-pass degree
   int nljump;     // low-pass jump
+};
+
+std::vector<double> wls(const std::vector<double>& E, const std::vector<double>& e,
+                        const std::vector<double>& w, int n, int p);
+
+// A regressor with a time-varying coefficient
+struct varying_spec {
+  int nv;     // window
+  int ivdeg;  // degree of the coefficient's local polynomial in time
+  int nvjump; // jump
 };
 
 inline int odd_window(int x) {
@@ -172,6 +183,84 @@ void stless(const double* y, int n, int len, int ideg, int njump, bool use_rw,
       ys[i] = y[i];
     }
   });
+}
+
+// Local fit at xs of the coefficient beta in r[j] ~ x[j] * beta(j), with beta
+// locally constant (ideg = 0) or linear (ideg = 1) in time, using points
+// nleft..nright (1-indexed) with the tricube and robustness weights of
+// stlest(): loess with x as a varying-coefficient covariate (Cleveland, Grosse
+// and Shyu, 1991). Where x varies little within the window the coefficient is
+// poorly determined, so, as stlest() falls back to a simpler local fit, the fit
+// is shrunk towards the constant coefficient beta0 (and a zero slope) by a
+// penalty lambda * ((a - beta0)^2 + b^2) on the local intercept a and slope b.
+double vcest(const double* r, const double* x, int n, int len, int ideg,
+             double xs, int nleft, int nright, bool use_rw, const double* rw,
+             double beta0, double lambda_per_weight) {
+  double h = std::max(xs - static_cast<double>(nleft),
+                      static_cast<double>(nright) - xs);
+  if (len > n) {
+    h += static_cast<double>((len - n) / 2);
+  }
+  double h9 = h * .999, h1 = h * .001;
+  double sw = 0., s00 = 0., s01 = 0., s11 = 0., t0 = 0., t1 = 0.;
+  for (int j = nleft - 1; j < nright; ++j) {
+    double d = static_cast<double>(j + 1) - xs, r_abs = std::fabs(d);
+    if (r_abs > h9) continue;
+    double w = (r_abs <= h1) ? 1. : cube(1. - cube(r_abs / h));
+    if (use_rw) w *= rw[j];
+    if (h > 0.) d /= h;
+    double wx = w * x[j], wxx = wx * x[j];
+    sw += w;
+    s00 += wxx;
+    s01 += wxx * d;
+    s11 += wxx * d * d;
+    t0 += wx * r[j];
+    t1 += wx * r[j] * d;
+  }
+  // The penalty is proportional to the total weight of the window, so it is
+  // comparable to the information about the coefficient in a window where x
+  // varies as it does overall
+  double lambda = lambda_per_weight * sw;
+  double a00 = s00 + lambda, b0 = t0 + lambda * beta0;
+  if (ideg > 0) {
+    double a11 = s11 + lambda, det = a00 * a11 - s01 * s01;
+    if (det > 0.) return (a11 * b0 - s01 * t1) / det;
+  }
+  return (a00 > 0.) ? b0 / a00 : beta0;
+}
+
+// Relative size of the penalty in vcest(): the penalty is 1% of the
+// information about the coefficient in a window where x varies as it does
+// overall, so it only matters where x varies much less than usual.
+constexpr double vc_shrinkage = .01;
+
+// Varying coefficient of x (length n) in r, written to beta. Returns false
+// (with beta zero) if x is zero everywhere, so the coefficient is not
+// estimable.
+bool vcless(const double* r, const double* x, int n, int len, int ideg,
+            int njump, bool use_rw, const double* rw, double* beta) {
+  // The constant coefficient, and the mean square of x
+  double sw = 0., sxx = 0., sxr = 0.;
+  for (int i = 0; i < n; ++i) {
+    double w = use_rw ? rw[i] : 1.;
+    sw += w;
+    sxx += w * x[i] * x[i];
+    sxr += w * x[i] * r[i];
+  }
+  if (!(sxx > 0.)) {
+    std::fill(beta, beta + n, 0.);
+    return false;
+  }
+  const double beta0 = sxr / sxx, lambda_per_weight = vc_shrinkage * sxx / sw;
+  if (n < 2) {
+    beta[0] = beta0;
+    return true;
+  }
+  loess_scan(n, len, njump, beta, [&](int i, int nleft, int nright) {
+    beta[i] = vcest(r, x, n, len, ideg, static_cast<double>(i + 1), nleft,
+                    nright, use_rw, rw, beta0, lambda_per_weight);
+  });
+  return true;
 }
 
 // Moving average of x (length n) with window len, giving n - len + 1 values.
@@ -322,6 +411,12 @@ struct components {
   std::vector<std::vector<double>> season;
   components(int n, int nseas)
       : trend(n, 0.), season(nseas, std::vector<double>(n, 0.)) {}
+  // Fitted values: the sum of the components
+  double fitted(int i) const {
+    double f = trend[i];
+    for (const auto& s : season) f += s[i];
+    return f;
+  }
 };
 
 // One iteration of the inner loop for the series y.
@@ -376,6 +471,39 @@ double relative_change(const std::vector<double>& prev,
   return (mx > mn) ? dif / (mx - mn) : R_PosInf;
 }
 
+// Run the inner loop on each of the series in lockstep: `inner` iterations,
+// or if tol > 0 at most `inner`, stopping once no component (of any series)
+// changes by more than tol relative to its range. Returns the iterations.
+int inner_loop(const std::vector<std::vector<double>>& series,
+               std::vector<components>& comp, int n,
+               const std::vector<season_spec>& spec, int nt, int t_degree,
+               int ntjump, bool use_rw, const double* rw, int inner, double tol,
+               std::vector<double>& x, std::vector<double>& tmp, workspace& ws) {
+  const bool converge = tol > 0.;
+  const int nseas = spec.size();
+  std::vector<components> prev;
+  int it = 0;
+  while (it < inner) {
+    if (converge) prev = comp;
+    for (std::size_t c = 0; c < series.size(); ++c) {
+      inner_step(series[c].data(), n, spec, nt, t_degree, ntjump, use_rw, rw,
+                 comp[c], x, tmp, ws);
+    }
+    ++it;
+    if (converge) {
+      double change = 0.;
+      for (std::size_t c = 0; c < series.size(); ++c) {
+        change = std::max(change, relative_change(prev[c].trend, comp[c].trend));
+        for (int k = 0; k < nseas; ++k) {
+          change = std::max(change, relative_change(prev[c].season[k], comp[c].season[k]));
+        }
+      }
+      if (change <= tol) break;
+    }
+  }
+  return it;
+}
+
 // Weighted least squares of e on the columns of E (n x p, column-major) with
 // weights w, by modified Gram-Schmidt. Columns that are (numerically) linearly
 // dependent on earlier columns are aliased: their coefficient is NA.
@@ -424,6 +552,80 @@ std::vector<double> wls(const std::vector<double>& E, const std::vector<double>&
   return beta;
 }
 
+// Regression of y's remainder e on the regressors' remainders E (n x ncol,
+// column-major) with weights rw. Constant coefficients (window 0) are
+// estimated by weighted least squares, and time-varying coefficients by loess
+// (vcless), jointly by backfitting. Writes the coefficient of each regressor
+// at each time to coef (n x ncol, column-major; NA for aliased regressors).
+void regress(const std::vector<double>& e, const std::vector<double>& E, int n,
+             const std::vector<varying_spec>& xspec, bool use_rw,
+             const std::vector<double>& rw, std::vector<double>& coef) {
+  const int ncol = xspec.size();
+  std::vector<int> fixed, varying;
+  for (int j = 0; j < ncol; ++j) (xspec[j].nv > 0 ? varying : fixed).push_back(j);
+  const int p = fixed.size();
+  auto col = [&](int j) { return &E[static_cast<std::size_t>(j) * n]; };
+
+  std::vector<double> EF(static_cast<std::size_t>(n) * p);
+  for (int j = 0; j < p; ++j) std::copy(col(fixed[j]), col(fixed[j]) + n, &EF[static_cast<std::size_t>(j) * n]);
+  std::vector<double> beta(p, NA_REAL), fixed_fit(n, 0.), r(n);
+  auto fit_fixed = [&](const std::vector<double>& resp) {
+    if (p == 0) return;
+    beta = wls(EF, resp, rw, n, p);
+    std::fill(fixed_fit.begin(), fixed_fit.end(), 0.);
+    for (int j = 0; j < p; ++j) {
+      if (ISNAN(beta[j])) continue;
+      for (int i = 0; i < n; ++i) fixed_fit[i] += beta[j] * EF[static_cast<std::size_t>(j) * n + i];
+    }
+  };
+
+  const int nvar = varying.size();
+  std::vector<std::vector<double>> vbeta(nvar, std::vector<double>(n, 0.)),
+      part(nvar, std::vector<double>(n, 0.));
+  std::vector<bool> estimable(nvar, true);
+  if (nvar == 0) {
+    fit_fixed(e);
+  } else {
+    // Backfitting of the regression terms (on the remainder scale, so there is
+    // no trend or seasonality to compete with)
+    std::vector<double> old(n);
+    for (int iter = 0; iter < 100; ++iter) {
+      for (int i = 0; i < n; ++i) {
+        r[i] = e[i];
+        for (int v = 0; v < nvar; ++v) r[i] -= part[v][i];
+      }
+      std::vector<double> old_fixed = fixed_fit;
+      fit_fixed(r);
+      double change = (p > 0) ? relative_change(old_fixed, fixed_fit) : 0.;
+      for (int v = 0; v < nvar; ++v) {
+        for (int i = 0; i < n; ++i) {
+          r[i] = e[i] - fixed_fit[i];
+          for (int u = 0; u < nvar; ++u) {
+            if (u != v) r[i] -= part[u][i];
+          }
+        }
+        const varying_spec& vs = xspec[varying[v]];
+        const double* x = col(varying[v]);
+        estimable[v] = vcless(r.data(), x, n, vs.nv, vs.ivdeg, vs.nvjump,
+                              use_rw, rw.data(), vbeta[v].data());
+        old = part[v];
+        for (int i = 0; i < n; ++i) part[v][i] = vbeta[v][i] * x[i];
+        change = std::max(change, relative_change(old, part[v]));
+      }
+      if (iter > 0 && change <= 1e-6) break;
+    }
+  }
+
+  coef.assign(static_cast<std::size_t>(n) * ncol, NA_REAL);
+  for (int j = 0; j < p; ++j) {
+    std::fill_n(&coef[static_cast<std::size_t>(fixed[j]) * n], n, beta[j]);
+  }
+  for (int v = 0; v < nvar; ++v) {
+    if (!estimable[v]) continue;
+    std::copy(vbeta[v].begin(), vbeta[v].end(), &coef[static_cast<std::size_t>(varying[v]) * n]);
+  }
+}
+
 }  // namespace
 
 // STL decomposition of y with any number of seasonal components and linear
@@ -431,16 +633,17 @@ std::vector<double> wls(const std::vector<double>& E, const std::vector<double>&
 //
 // Regression coefficients are estimated by double residual regression
 // (Speckman 1988): with the robustness weights fixed, the inner loop is a
-// linear smoother, so it is applied in lockstep to y and to each column of
-// xreg, and the coefficients come from the weighted regression of y's
-// remainder on the columns' remainders. By linearity the components are then
-// those of y - xreg %*% beta.
-//
-// The inner loop runs `inner` iterations, or if tol > 0, at most `inner`
-// iterations, stopping once no component (of any series) changes by more than
-// tol relative to its range.
+// linear smoother, so it is applied in lockstep to y and to each regressor,
+// and the coefficients come from the weighted regression of y's remainder on
+// the regressors' remainders. Regressors with x_window > 0 have time-varying
+// coefficients, estimated by loess of y's remainder on the regressor's
+// remainder, of which a constant coefficient is the limit of an infinite
+// window. The components are those of y minus the regressors' effects: by
+// linearity for constant coefficients, otherwise by decomposing it.
 [[cpp11::register]]
 cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::doubles_matrix<> xreg,
+                              cpp11::integers x_window, cpp11::integers x_degree,
+                              cpp11::integers x_jump,
                               cpp11::integers period,
                               cpp11::integers s_window, cpp11::integers s_degree,
                               cpp11::integers s_jump, cpp11::logicals s_periodic,
@@ -456,6 +659,9 @@ cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::doubles_matrix<> xreg,
       l_window.size() != nseas || l_degree.size() != nseas ||
       l_jump.size() != nseas) {
     cpp11::stop("All seasonal arguments must have the same length as `period`.");
+  }
+  if (x_window.size() != p || x_degree.size() != p || x_jump.size() != p) {
+    cpp11::stop("All regressor arguments must have one value for each column of `xreg`.");
   }
   if (p > 0 && xreg.nrow() != n) {
     cpp11::stop("`xreg` must have one row for each observation.");
@@ -479,12 +685,23 @@ cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::doubles_matrix<> xreg,
   }
   const int nt = odd_window(t_window);
   const int ntjump = std::max(1, t_jump);
-  const bool converge = tol > 0.;
   // Without seasonal components the trend is smoothed from the series itself,
   // so further inner iterations would repeat the first.
   if (nseas == 0) inner = std::min(inner, 1);
 
-  // The series to decompose: y, then each column of xreg
+  std::vector<varying_spec> xspec(p);
+  bool any_varying = false;
+  for (int j = 0; j < p; ++j) {
+    if (x_window[j] > 0) {
+      any_varying = true;
+      xspec[j] = {odd_window(x_window[j]), static_cast<int>(x_degree[j]),
+                  std::max(1, static_cast<int>(x_jump[j]))};
+    } else {
+      xspec[j] = {0, 0, 1};
+    }
+  }
+
+  // The series to decompose: y, then each regressor
   std::vector<std::vector<double>> series(1 + p);
   series[0].assign(y.begin(), y.end());
   for (int j = 0; j < p; ++j) {
@@ -492,56 +709,50 @@ cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::doubles_matrix<> xreg,
     for (int i = 0; i < n; ++i) series[1 + j][i] = xreg(i, j);
   }
   std::vector<components> comp(1 + p, components(n, nseas));
-  std::vector<components> prev(converge ? 1 + p : 0, components(n, nseas));
+  // With time-varying coefficients, the decomposition of y minus the effects
+  std::vector<std::vector<double>> adjusted(any_varying ? 1 : 0, std::vector<double>(n));
+  std::vector<components> adj_comp(any_varying ? 1 : 0, components(n, nseas));
 
   std::vector<double> rw(n, 1.), fit(n), abs_res(n), x(n), tmp(n);
-  std::vector<double> E(static_cast<std::size_t>(n) * p), e(n), beta(p, NA_REAL);
+  std::vector<double> E(static_cast<std::size_t>(n) * p), e(n), coef;
   workspace ws(n + 2 * max_np);
   cpp11::writable::integers iterations;
 
   bool use_rw = false;
   for (int o = 0;; ++o) {
-    // Inner loop, applied to each series in lockstep
-    int it = 0;
-    while (it < inner) {
-      if (converge) prev = comp;
-      for (int c = 0; c <= p; ++c) {
-        inner_step(series[c].data(), n, spec, nt, t_degree, ntjump, use_rw,
-                   rw.data(), comp[c], x, tmp, ws);
-      }
-      ++it;
-      if (converge) {
-        double change = 0.;
-        for (int c = 0; c <= p; ++c) {
-          change = std::max(change, relative_change(prev[c].trend, comp[c].trend));
-          for (int k = 0; k < nseas; ++k) {
-            change = std::max(change, relative_change(prev[c].season[k], comp[c].season[k]));
-          }
-        }
-        if (change <= tol) break;
-      }
-    }
-    iterations.push_back(it);
+    iterations.push_back(inner_loop(series, comp, n, spec, nt, t_degree, ntjump,
+                                    use_rw, rw.data(), inner, tol, x, tmp, ws));
 
     // Regression on the remainders, and the fitted values
-    for (int i = 0; i < n; ++i) {
-      fit[i] = comp[0].trend[i];
-      for (int k = 0; k < nseas; ++k) fit[i] += comp[0].season[k][i];
-    }
+    for (int i = 0; i < n; ++i) fit[i] = comp[0].fitted(i);
     if (p > 0) {
       for (int i = 0; i < n; ++i) e[i] = series[0][i] - fit[i];
       for (int j = 0; j < p; ++j) {
-        const components& cx = comp[1 + j];
         for (int i = 0; i < n; ++i) {
-          double f = cx.trend[i];
-          for (int k = 0; k < nseas; ++k) f += cx.season[k][i];
-          E[static_cast<std::size_t>(j) * n + i] = series[1 + j][i] - f;
+          E[static_cast<std::size_t>(j) * n + i] = series[1 + j][i] - comp[1 + j].fitted(i);
         }
       }
-      beta = wls(E, e, rw, n, p);
-      for (int j = 0; j < p; ++j) {
-        if (ISNAN(beta[j])) continue;
-        for (int i = 0; i < n; ++i) fit[i] += beta[j] * E[static_cast<std::size_t>(j) * n + i];
+      regress(e, E, n, xspec, use_rw, rw, coef);
+      if (!any_varying) {
+        for (int j = 0; j < p; ++j) {
+          double b = coef[static_cast<std::size_t>(j) * n];
+          if (ISNAN(b)) continue;
+          for (int i = 0; i < n; ++i) fit[i] += b * E[static_cast<std::size_t>(j) * n + i];
+        }
+      } else {
+        // Decompose y minus the regressors' effects
+        for (int i = 0; i < n; ++i) {
+          double effect = 0.;
+          for (int j = 0; j < p; ++j) {
+            double b = coef[static_cast<std::size_t>(j) * n + i];
+            if (!ISNAN(b)) effect += b * series[1 + j][i];
+          }
+          adjusted[0][i] = series[0][i] - effect;
+          fit[i] = effect;
+        }
+        inner_loop(adjusted, adj_comp, n, spec, nt, t_degree, ntjump, use_rw,
+                   rw.data(), inner, tol, x, tmp, ws);
+        for (int i = 0; i < n; ++i) fit[i] += adj_comp[0].fitted(i);
       }
     }
 
@@ -552,17 +763,24 @@ cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::doubles_matrix<> xreg,
   }
   if (outer <= 0) std::fill(rw.begin(), rw.end(), 1.);
 
-  // Components of y - xreg %*% beta
-  components& out = comp[0];
-  for (int j = 0; j < p; ++j) {
-    if (ISNAN(beta[j])) continue;
-    const components& cx = comp[1 + j];
-    for (int i = 0; i < n; ++i) {
-      out.trend[i] -= beta[j] * cx.trend[i];
-      for (int k = 0; k < nseas; ++k) out.season[k][i] -= beta[j] * cx.season[k][i];
+  // Components of y minus the regressors' effects
+  components& out = any_varying ? adj_comp[0] : comp[0];
+  if (!any_varying) {
+    for (int j = 0; j < p; ++j) {
+      double b = coef[static_cast<std::size_t>(j) * n];
+      if (ISNAN(b)) continue;
+      const components& cx = comp[1 + j];
+      for (int i = 0; i < n; ++i) {
+        out.trend[i] -= b * cx.trend[i];
+        for (int k = 0; k < nseas; ++k) out.season[k][i] -= b * cx.season[k][i];
+      }
     }
   }
 
+  cpp11::writable::doubles_matrix<> coefficients(n, p);
+  for (int j = 0; j < p; ++j) {
+    for (int i = 0; i < n; ++i) coefficients(i, j) = coef[static_cast<std::size_t>(j) * n + i];
+  }
   cpp11::writable::list seasonal(nseas);
   for (int k = 0; k < nseas; ++k) {
     seasonal[k] = cpp11::writable::doubles(out.season[k].begin(), out.season[k].end());
@@ -571,7 +789,7 @@ cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::doubles_matrix<> xreg,
   return cpp11::writable::list({
     "seasonal"_nm = seasonal,
     "trend"_nm = cpp11::writable::doubles(out.trend.begin(), out.trend.end()),
-    "coefficients"_nm = cpp11::writable::doubles(beta.begin(), beta.end()),
+    "coefficients"_nm = coefficients,
     "weights"_nm = cpp11::writable::doubles(rw.begin(), rw.end()),
     "iterations"_nm = iterations
   });

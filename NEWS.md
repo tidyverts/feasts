@@ -39,7 +39,9 @@ the times and durations returned by feasts.
 * `STL()` can now include regressors (with `xreg()`, or as other terms in the
   formula), whose effects are estimated jointly with the trend and seasonal
   components and are given as components of the decomposition. Their
-  coefficients are shown with `tidy()`.
+  coefficients are shown with `tidy()`. Coefficients are constant by default,
+  or vary smoothly over time (estimated by loess) with the `window` and
+  `degree` options of `xreg()`.
 * `X_13ARIMA_SEATS()` keeps the input index class in its components.
 * Added `glance()` for `STL()` models, showing the loess window sizes used
   (#154).

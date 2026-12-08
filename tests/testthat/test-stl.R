@@ -123,12 +123,12 @@ test_that("R reference implementation is equivalent to stats::stl()", {
 expect_stl_equal_ref <- function(y, seasons = list(), ..., inner = 2, outer = 0,
                                  tol = NULL, xreg = NULL){
   fit <- stl_engine(y, seasons, ..., xreg = xreg, inner = inner, outer = outer, tol = tol)
-  xreg <- xreg %||% matrix(0, length(y), 0)
-  ref <- ref_stl_from_engine(y, fit, seasons, inner, outer, tol = tol %||% 0, xreg = xreg)
+  X <- stl_xreg_terms(xreg, length(y))$x
+  ref <- ref_stl_from_engine(y, fit, seasons, inner, outer, tol = tol %||% 0, xreg = X)
   expect_equal(fit$trend, ref$trend, tolerance = 1e-10)
   expect_equal(unname(fit$seasonal), ref$seasonal, tolerance = 1e-10)
   expect_equal(fit$weights, ref$weights, tolerance = 1e-10)
-  expect_equal(unname(fit$coefficients), ref$coefficients, tolerance = 1e-10)
+  expect_equal(unname(fit$xreg_coefficients), ref$coefficients, tolerance = 1e-10)
   expect_equal(fit$trend + Reduce(`+`, fit$seasonal, numeric(length(y))) +
                  rowSums(fit$xreg) + fit$remainder, y)
   invisible(fit)
@@ -183,6 +183,74 @@ test_that("STL with regressors matches the reference implementation", {
   expect_stl_equal_ref(y, xreg = X)
   expect_stl_equal_ref(y, list(list(period = 4, window = 11), list(period = 12, window = 15)),
                        xreg = X, inner = 100, tol = 1e-5)
+})
+
+test_that("STL with time-varying coefficients matches the reference implementation", {
+  set.seed(16)
+  n <- 150
+  t <- seq_len(n)
+  x <- 10 + rnorm(n)
+  d <- as.numeric(t %% 17 == 0)
+  z <- cumsum(rnorm(n))
+  y <- sin(2 * pi * t / 4) + 2 * cos(2 * pi * t / 12) + t / 50 +
+    (1 + t / n) * x - 2 * d + 0.5 * z + rnorm(n, sd = 0.3)
+  seasons <- list(list(period = 12, window = 11))
+  vary <- function(x, ...) list(x = x, ...)
+  expect_stl_equal_ref(y, seasons, xreg = list(vary(cbind(x = x), window = 51)))
+  expect_stl_equal_ref(y, seasons, xreg = list(vary(cbind(x = x), window = 31, degree = 0)))
+  expect_stl_equal_ref(y, seasons, xreg = list(vary(cbind(x = x), window = 41, jump = 1)))
+  # Mixed with constant coefficients, and a sparse dummy
+  expect_stl_equal_ref(y, seasons,
+                       xreg = list(vary(cbind(x = x), window = 51), vary(cbind(z = z)),
+                                   vary(cbind(d = d), window = 61)))
+  expect_stl_equal_ref(y, seasons, xreg = list(vary(cbind(x = x), window = 51), vary(cbind(z = z))),
+                       robust = TRUE, inner = 1, outer = 3)
+  expect_stl_equal_ref(y, list(list(period = 4, window = 11), list(period = 12, window = 15)),
+                       xreg = list(vary(cbind(x = x), window = 51)), inner = 100, tol = 1e-5)
+})
+
+test_that("STL time-varying coefficients are recovered", {
+  set.seed(17)
+  n <- 480
+  t <- seq_len(n)
+  beta <- 1 + sin(2 * pi * t / 400)
+  seasons <- list(list(period = 12, window = 11))
+  for (level in c(0, 20)) {
+    x <- level + rnorm(n)
+    y <- 0.02 * t + 2 * sin(t / 70) + 2 * sin(2 * pi * t / 12) + beta * x + rnorm(n, sd = 0.3)
+    fit <- stl_engine(y, seasons, xreg = list(list(x = cbind(x = x), window = 51)))
+    expect_lt(sqrt(mean((fit$xreg_coefficients[, "x"] - beta)^2)), 0.1)
+    expect_true(is.na(fit$coefficients[["x"]]))
+    expect_equal(fit$xreg[, "x"], x * fit$xreg_coefficients[, "x"])
+    expect_equal(fit$trend + fit$seasonal[[1]] + fit$xreg[, "x"] + fit$remainder, y)
+  }
+
+  # A constant coefficient is the limit of an infinite window
+  x <- rnorm(n)
+  y <- 0.02 * t + 2 * sin(2 * pi * t / 12) + 1.5 * x + rnorm(n, sd = 0.3)
+  const <- stl_engine(y, seasons, xreg = cbind(x = x))
+  wide <- stl_engine(y, seasons, xreg = list(list(x = cbind(x = x), window = 1e6 + 1, degree = 0)))
+  expect_equal(unname(wide$xreg_coefficients[, "x"]), rep(const$coefficients[["x"]], n), tolerance = 1e-6)
+  expect_equal(wide$trend, const$trend, tolerance = 1e-6)
+  expect_equal(const$windows$xreg, c(x = Inf))
+  expect_equal(wide$windows$xreg, c(x = 1e6 + 1))
+
+  # A regressor that is constant in some windows (a spike, or a step) has its
+  # coefficient shrunk towards the constant coefficient there
+  y <- 0.02 * t + 2 * sin(2 * pi * t / 12) + rnorm(n, sd = 0.3)
+  spike <- as.numeric(t %in% c(100, 300))
+  fit <- stl_engine(y + 5 * spike, seasons,
+                    xreg = list(list(x = cbind(d = spike), window = 51, degree = 0)))
+  expect_false(anyNA(fit$xreg_coefficients))
+  expect_equal(fit$xreg[spike == 0, "d"], numeric(n - 2))
+  expect_equal(fit$xreg[spike == 1, "d"], c(5, 5), tolerance = 0.15)
+  step <- as.numeric(t >= 240)
+  fit <- stl_engine(y + 3 * step, seasons,
+                    xreg = list(list(x = cbind(s = step), window = 101)))
+  expect_false(anyNA(fit$xreg_coefficients))
+  const <- stl_engine(y + 3 * step, seasons, xreg = cbind(s = step))
+  expect_lt(max(abs(fit$xreg_coefficients - const$coefficients[["s"]])), 3)
+  expect_equal(fit$trend + fit$seasonal[[1]] + fit$xreg[, "s"] + fit$remainder, y + 3 * step)
 })
 
 test_that("STL regression is the double residual (Speckman) estimator", {
@@ -286,6 +354,8 @@ test_that("STL engine validates inputs", {
   expect_error(stl_engine(rnorm(50), xreg = c(1, NA, rep(1, 48))), "missing values")
   expect_error(stl_engine(rnorm(50), xreg = rnorm(10)), "one row")
   expect_error(stl_engine(rnorm(50), inner = 0), "at least 1")
+  expect_error(stl_engine(rnorm(50), xreg = list(list(x = rnorm(50), window = -1))), "positive")
+  expect_error(stl_engine(rnorm(50), xreg = list(list(x = rnorm(50), window = 11, degree = 2))), "degree")
 })
 
 # ---- STL() model ----------------------------------------------------------------
@@ -431,6 +501,21 @@ test_that("STL with regressors", {
     rlang::eval_tidy(attr(dcmp, "aliases")$season_adjust, dcmp),
     dcmp$season_adjust
   )
+
+  # Time-varying coefficients
+  mdl <- tsbl %>% model(STL(value ~ season(window = 11) + step + xreg(x, window = 25, degree = 0)))
+  dcmp <- components(mdl)
+  fit <- stl_engine(tsbl$value, list(list(period = 12, window = 11)),
+                    xreg = list(list(x = cbind(stepTRUE = tsbl$step)),
+                                list(x = cbind(x = tsbl$x), window = 25, degree = 0)))
+  expect_equal(dcmp$xreg_x, fit$xreg[, "x"])
+  expect_equal(dcmp$trend, fit$trend)
+  coefs <- fabletools::tidy(mdl)
+  expect_true(is.na(coefs$estimate[coefs$term == "x"]))
+  expect_false(is.na(coefs$estimate[coefs$term == "stepTRUE"]))
+  gl <- fabletools::glance(mdl)
+  expect_equal(gl$xreg_x_window, 25)
+  expect_equal(gl$xreg_stepTRUE_window, Inf)
 
   # An explicit intercept is dropped, as the trend gives the level
   dcmp1 <- tsbl %>% model(STL(value ~ season(window = 11) + 1 + x)) %>% components()

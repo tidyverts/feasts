@@ -37,8 +37,13 @@ stl_is_periodic <- function(window){
 #'   pattern.
 #' @param trend,lowpass Lists with optional elements `window`, `degree` and
 #'   `jump`. The low-pass arguments are applied to every seasonal component.
-#' @param xreg A numeric matrix of regressors (without an intercept), whose
-#'   effects are estimated jointly with the components.
+#' @param xreg Regressors (without an intercept), whose effects are estimated
+#'   jointly with the components: a numeric matrix of regressors with
+#'   constant coefficients, or a list of terms, each a list with element `x`
+#'   (a numeric vector or matrix) and optionally `window`, `degree` and
+#'   `jump`. A finite `window` gives the regressors time-varying coefficients,
+#'   estimated by loess of the series' remainder on the regressors' remainders
+#'   (with `degree` defaulting to 1).
 #' @param robust,outer As in [stats::stl()].
 #' @param inner The number of inner loop iterations, or with `tol`, the
 #'   maximum number. Defaults to 2, or 1 if `robust` (as in [stats::stl()]),
@@ -48,7 +53,9 @@ stl_is_periodic <- function(window){
 #'   by more than `tol` relative to its range.
 #'
 #' @return A list with the `trend`, a list of `seasonal` components (ordered
-#'   by period), a matrix of the `xreg` effects and their `coefficients`, the
+#'   by period), a matrix of the `xreg` effects and their `coefficients` (a
+#'   vector, `NA` for time-varying coefficients), a matrix of the coefficients
+#'   at each time (`xreg_coefficients`), the
 #'   `remainder`, robustness `weights`, the number of inner `iterations` in
 #'   each outer iteration, and the `windows`, `degrees` and `jumps` used.
 #'
@@ -61,21 +68,8 @@ stl_engine <- function(y, seasons = list(), trend = list(), lowpass = list(),
   if (anyNA(y)) {
     abort("STL decomposition does not support series with missing values.")
   }
-  if (is.null(xreg)) {
-    xreg <- matrix(double(), n, 0L)
-  }
-  xreg <- as.matrix(xreg)
-  storage.mode(xreg) <- "double"
-  rownames(xreg) <- NULL
-  if (NROW(xreg) != n) {
-    abort("The regressors must have one row for each observation.")
-  }
-  if (anyNA(xreg)) {
-    abort("STL decomposition does not support regressors with missing values.")
-  }
-  if (NCOL(xreg) > 0 && is.null(colnames(xreg))) {
-    colnames(xreg) <- paste0("xreg", seq_len(NCOL(xreg)))
-  }
+  xreg <- stl_xreg_terms(xreg, n)
+  X <- xreg$x
 
   # Backfitting multiple seasonal components needs more than STL's two inner
   # iterations to converge.
@@ -148,7 +142,8 @@ stl_engine <- function(y, seasons = list(), trend = list(), lowpass = list(),
   t.jump <- stl_jump(trend$jump, t.window)
 
   fit <- stl_cpp(
-    y, xreg,
+    y, X,
+    x_window = xreg$window, x_degree = xreg$degree, x_jump = xreg$jump,
     period = as.integer(spec$period),
     s_window = as.integer(spec$window),
     s_degree = as.integer(spec$degree),
@@ -165,29 +160,81 @@ stl_engine <- function(y, seasons = list(), trend = list(), lowpass = list(),
   names(fit$seasonal) <- season_names
   remainder <- y - fit$trend
   for (s in fit$seasonal) remainder <- remainder - s
-  coef <- set_names(fit$coefficients, colnames(xreg))
+  coef_t <- fit$coefficients
+  colnames(coef_t) <- colnames(X)
+  varying <- xreg$window > 0
+  coef <- set_names(as.double(ifelse(varying, NA_real_, coef_t[1L, ])), colnames(X))
   # The effect of each regressor (aliased regressors have no effect)
-  effects <- xreg
-  if (NCOL(xreg) > 0) {
-    effects <- xreg * rep(ifelse(is.na(coef), 0, coef), each = n)
-    remainder <- remainder - rowSums(effects)
-  }
+  coef_t[is.na(coef_t)] <- 0
+  effects <- X * coef_t
+  if (NCOL(X) > 0) remainder <- remainder - rowSums(effects)
   list(
     trend = fit$trend,
     seasonal = fit$seasonal,
     xreg = effects,
     coefficients = coef,
+    xreg_coefficients = coef_t,
     remainder = remainder,
     weights = fit$weights,
     iterations = fit$iterations,
     windows = list(
       trend = t.window,
       seasonal = as.double(ifelse(as.logical(spec$periodic), Inf, spec$window)),
-      lowpass = as.integer(spec$l.window)
+      lowpass = as.integer(spec$l.window),
+      xreg = set_names(ifelse(varying, xreg$window, Inf), colnames(X))
     ),
-    degrees = list(trend = t.degree, seasonal = as.integer(spec$degree), lowpass = l.degree),
-    jumps = list(trend = t.jump, seasonal = as.integer(spec$jump), lowpass = as.integer(spec$l.jump))
+    degrees = list(trend = t.degree, seasonal = as.integer(spec$degree), lowpass = l.degree,
+                   xreg = set_names(xreg$degree, colnames(X))),
+    jumps = list(trend = t.jump, seasonal = as.integer(spec$jump), lowpass = as.integer(spec$l.jump),
+                 xreg = set_names(xreg$jump, colnames(X)))
   )
+}
+
+# Resolve regressors into one matrix, with the window (0 for a constant
+# coefficient), degree and jump of each column.
+stl_xreg_terms <- function(xreg, n){
+  if (is.null(xreg)) xreg <- list()
+  if (!is.list(xreg) || is.data.frame(xreg)) xreg <- list(list(x = xreg))
+  terms <- lapply(seq_along(xreg), function(k){
+    term <- xreg[[k]]
+    x <- term$x
+    if (is.null(dim(x))) {
+      x <- matrix(x, ncol = 1L, dimnames = list(NULL, names(xreg)[k]))
+    }
+    x <- as.matrix(x)
+    storage.mode(x) <- "double"
+    rownames(x) <- NULL
+    if (NROW(x) != n) {
+      abort("The regressors must have one row for each observation.")
+    }
+    if (anyNA(x)) {
+      abort("STL decomposition does not support regressors with missing values.")
+    }
+    window <- term$window
+    if (is.null(window) || isTRUE(is.infinite(window) && window > 0)) {
+      # A constant coefficient
+      window <- 0L
+      degree <- jump <- NA_integer_
+    } else {
+      if (!is.numeric(window) || length(window) != 1L || is.na(window) || window < 1) {
+        abort("Regressor windows must be a single positive number, or `Inf` for a constant coefficient.")
+      }
+      window <- stl_win_check(window)
+      degree <- stl_deg_check(term$degree %||% 1L, "regressor")
+      jump <- stl_jump(term$jump, window)
+    }
+    p <- NCOL(x)
+    list(x = x, window = rep(as.integer(window), p),
+         degree = rep(as.integer(degree), p), jump = rep(as.integer(jump), p))
+  })
+  x <- do.call(cbind, c(list(matrix(double(), n, 0L)), lapply(terms, `[[`, "x")))
+  if (NCOL(x) > 0) {
+    nms <- colnames(x) %||% rep("", NCOL(x))
+    nms[is.na(nms) | nms == ""] <- paste0("xreg", seq_len(NCOL(x)))[is.na(nms) | nms == ""]
+    colnames(x) <- nms
+  }
+  get <- function(what) as.integer(unlist(lapply(terms, `[[`, what)))
+  list(x = x, window = get("window"), degree = get("degree"), jump = get("jump"))
 }
 
 # Default convergence tolerance for backfitting multiple seasonal components:

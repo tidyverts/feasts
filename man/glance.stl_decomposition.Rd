@@ -15,9 +15,11 @@
 A one row \code{\link[tibble:tibble]{tibble::tibble()}} with columns:
 \describe{
 \item{trend_window}{The window used to estimate the trend.}
-\item{season_*_window}{The window used for each seasonal component. This
+\item{\verb{season_*_window}}{The window used for each seasonal component. This
 is \code{Inf} for periodic (fixed) seasonality.}
 \item{lowpass_window}{The window used for the low-pass filter.}
+\item{\verb{xreg_*_window}}{The window used for the coefficient of each
+regressor. This is \code{Inf} for a constant coefficient.}
 }
 With multiple seasonal components, the low-pass window is that used for the
 seasonal component with the longest period. Non-seasonal series have no

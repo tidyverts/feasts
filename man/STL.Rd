@@ -61,6 +61,19 @@ kept in the seasonally adjusted series. An intercept is not estimated, as
 the trend represents the level of the series. The coefficients are given by
 \code{\link[=tidy.stl_decomposition]{tidy()}}.
 
+Regressors have constant coefficients by default. With a finite \code{window}
+in \code{xreg()}, their coefficients instead vary smoothly over time: each
+regressor's effect is \eqn{x_t \beta(t)}, where \eqn{\beta(t)} is
+estimated by loess (as a varying coefficient, Cleveland, Grosse and Shyu,
+1991) of the series' remainder on the regressor's remainder, with the same
+tricube and robustness weights as STL's other smoothers. A constant
+coefficient is the limit of an infinite window. As the coefficient is
+estimated from the regressor's variation about its own trend and
+seasonality, it is poorly determined where the regressor varies little
+(such as long after a step change), so there each local fit is shrunk
+towards the constant coefficient. The trend and seasonal components are
+those of the series with the regressors' effects removed.
+
 The decomposition differs from \code{\link[stats:stl]{stats::stl()}} in two respects. Periodic
 (fixed) seasonality is estimated within each iteration as the average of
 each cycle-subseries, rather than by averaging the seasonal component after
@@ -115,11 +128,14 @@ The \code{xreg} special is used to include regressors, whose effects are
 estimated jointly with the trend and seasonal components. Terms outside of
 the other specials are also treated as regressors.
 \preformatted{
-xreg(...)
+xreg(..., window = NULL, degree = NULL, jump = NULL)
 }
 
 \tabular{ll}{
 \code{...} \tab Bare expressions for the regressors, as for \code{\link[stats:model.matrix]{stats::model.matrix()}}. The effect of each column of the model matrix is the component \verb{xreg_<column>}. \cr
+\code{window} \tab The span (in lags) of the loess window for time-varying coefficients, which should be odd. The default (NULL), or \code{Inf}, gives constant coefficients. A time-varying coefficient should usually vary more slowly than the trend, so its window should be longer than the trend window. \cr
+\code{degree} \tab The degree of the coefficients' locally-fitted polynomial in time, zero or one (the default). \cr
+\code{jump}   \tab Integers at least one to increase speed of the smoother. Linear interpolation of the coefficients happens between every \code{jump}th value.
 }
 }
 }
@@ -129,10 +145,12 @@ as_tsibble(USAccDeaths) \%>\%
   model(STL(value ~ trend(window = 10))) \%>\%
   components()
 
-# Multiple seasonality, with the effect of temperature
+# Multiple seasonality, with an effect of temperature that varies over time
+# (with a window of two weeks)
 elec <- tsibbledata::vic_elec[1:(48*7*8),]
 elec \%>\%
-  model(STL(Demand ~ season(period = "day") + season(period = "week") + Temperature)) \%>\%
+  model(STL(Demand ~ season(period = "day") + season(period = "week") +
+              xreg(Temperature, window = 48*7*2 + 1))) \%>\%
   components()
 
 }
@@ -140,4 +158,6 @@ elec \%>\%
 R. B. Cleveland, W. S. Cleveland, J.E. McRae, and I. Terpenning (1990) STL: A Seasonal-Trend Decomposition Procedure Based on Loess. Journal of Official Statistics, 6, 3–73.
 
 P. Speckman (1988) Kernel smoothing in partial linear models. Journal of the Royal Statistical Society, Series B, 50(3), 413–436.
+
+W. S. Cleveland, E. Grosse and W. M. Shyu (1991) Local regression models. Chapter 8 of Statistical Models in S, eds J. M. Chambers and T. J. Hastie, Wadsworth & Brooks/Cole.
 }
