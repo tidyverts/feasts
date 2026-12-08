@@ -667,3 +667,64 @@ test_that("STL accepts a mixtime time unit as the seasonal period", {
     components()
   expect_equal(dcmp[["season_1 year"]], components(model(tsbl, STL(value)))$season_year)
 })
+
+test_that("STL windows can be mixtime durations", {
+  tsbl <- as_tsibble(USAccDeaths)
+  tsbl$x <- sin(seq_len(nrow(tsbl))^2)
+  years <- mixtime::years
+  months <- mixtime::months
+  windows <- function(formula, ..., data = tsbl){
+    fabletools::glance(model(data, STL({{ formula }}, ...)))
+  }
+
+  # Trend, low-pass and regressor windows span observations
+  out <- windows(value ~ trend(window = years(2L)) + lowpass(window = years(1L)) +
+                   xreg(x, window = months(60L)))
+  expect_equal(out$trend_window, 25)
+  expect_equal(out$lowpass_window, 13)
+  expect_equal(out$xreg_x_window, 61)
+
+  # Seasonal windows span cycles of the seasonal period
+  expect_equal(windows(value ~ season(window = years(13L)))$season_year_window, 13)
+  expect_equal(windows(value ~ season(window = months(156L)))$season_year_window, 13)
+  out <- windows(value ~ season(4, window = years(3L)) + season(12, window = years(7L)))
+  expect_equal(out$season_4_window, 9)
+  expect_equal(out$season_12_window, 7)
+  # with at least 3 cycles
+  expect_equal(windows(value ~ season(window = months(6L)))$season_year_window, 3)
+
+  # Results are the same as with numbers
+  expect_equal(
+    components(model(tsbl, STL(value ~ trend(window = years(2L)) + season(window = years(13L)))))$trend,
+    components(model(tsbl, STL(value ~ trend(window = 24) + season(window = 13))))$trend
+  )
+
+  # stats::stl() style arguments and time units
+  out <- windows(value, t.window = years(2L), s.window = years(13L), l.window = years(1L))
+  expect_equal(c(out$trend_window, out$season_year_window, out$lowpass_window), c(25, 13, 13))
+  year <- mixtime::cal_gregorian$year
+  out <- windows(value ~ trend(window = year(2L)) + season(window = year(13L)))
+  expect_equal(c(out$trend_window, out$season_year_window), c(25, 13))
+
+  # Daily data with weekly seasonality
+  daily <- tsibble::tsibble(day = as.Date("2020-01-01") + 0:199, y = sin((1:200)^2), index = day)
+  out <- windows(y ~ trend(window = mixtime::weeks(4L)) + season(window = mixtime::weeks(11L)),
+                 data = daily)
+  expect_equal(c(out$trend_window, out$season_week_window), c(29, 11))
+
+  # An index without units of time
+  int <- tsibble::tsibble(i = 1:60, y = sin((1:60)^2), index = i)
+  expect_warning(
+    fit <- model(int, STL(y ~ trend(window = years(2L)))),
+    "units of time"
+  )
+  expect_true(fabletools::is_null_model(fit[[1]]))
+})
+
+test_that("feat_stl() accepts duration windows", {
+  tsbl <- as_tsibble(USAccDeaths)
+  expect_equal(
+    fabletools::features(tsbl, value, feat_stl, s.window = mixtime::years(7L), t.window = mixtime::years(2L)),
+    fabletools::features(tsbl, value, feat_stl, s.window = 7, t.window = 24)
+  )
+})

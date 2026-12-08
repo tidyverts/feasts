@@ -83,6 +83,16 @@ weights is computed exactly, which \code{\link[stats:stl]{stats::stl()}} occasio
 \section{Specials}{
 
 
+Windows can be given as a number, or as a mixtime duration or time unit
+(such as \code{mixtime::years(2L)}) for series with a time index, which is
+converted into a number depending on what the window spans. The \code{trend()},
+\code{lowpass()} and \code{xreg()} windows span observations, so two years is 24
+observations of monthly data. The \code{season()} window instead spans seasonal
+cycles (it smooths each season, such as every January, over the years), so
+it is divided by the seasonal period: for annual seasonality, a window of
+eleven years is 11. Either is rounded to a whole number of at least 3 (and
+increased to be odd). The \code{jump} arguments must be numbers.
+
 \subsection{trend}{
 The \code{trend} special is used to specify the trend extraction parameters.
 \preformatted{
@@ -90,7 +100,7 @@ trend(window, degree, jump)
 }
 
 \tabular{ll}{
-\code{window} \tab The span (in lags) of the loess window, which should be odd. If NULL, the default, nextodd(ceiling((1.5*period) / (1-(1.5/s.window)))), is taken using the longest seasonal period. Non-seasonal series default to a tenth of the series length (at least 5).\cr
+\code{window} \tab The span (in observations) of the loess window, which should be odd. If NULL, the default, nextodd(ceiling((1.5*period) / (1-(1.5/s.window)))), is taken using the longest seasonal period. Non-seasonal series default to a tenth of the series length (at least 5).\cr
 \code{degree} \tab The degree of locally-fitted polynomial. Should be zero or one. \cr
 \code{jump}   \tab Integers at least one to increase speed of the respective smoother. Linear interpolation happens between every \code{jump}th value.
 }
@@ -104,7 +114,7 @@ season(period = NULL, window = NULL, degree, jump)
 
 \tabular{ll}{
 \code{period} \tab The periodic nature of the seasonality. This can be either a number indicating the number of observations in each seasonal period, text to indicate the duration of the seasonal period (for example, annual seasonality would be "1 year"), or a mixtime duration or time unit (such as \code{mixtime::years(1L)} or \code{mixtime::cal_gregorian$year(1L)}). Seasonality is only estimated if the series has more than two periods of observations, with a warning if a specified period is dropped for this reason.\cr
-\code{window} \tab The span (in lags) of the loess window, which should be odd. If the \code{window} is set to \code{"periodic"} or \code{Inf}, the seasonal pattern will be fixed (non-integer periods are rounded down for this). The window size should be odd and at least 7, according to Cleveland et al. The default (NULL) will choose an appropriate default, for a dataset with one seasonal pattern this would be 11, the second larger seasonal window would be 15, then 19, 23, ... onwards.\cr
+\code{window} \tab The span (in seasonal cycles) of the loess window, which should be odd. If the \code{window} is set to \code{"periodic"} or \code{Inf}, the seasonal pattern will be fixed (non-integer periods are rounded down for this). The window size should be odd and at least 7, according to Cleveland et al. The default (NULL) will choose an appropriate default, for a dataset with one seasonal pattern this would be 11, the second larger seasonal window would be 15, then 19, 23, ... onwards.\cr
 \code{degree} \tab The degree of locally-fitted polynomial. Should be zero or one. \cr
 \code{jump}   \tab Integers at least one to increase speed of the respective smoother. Linear interpolation happens between every \code{jump}th value.
 }

@@ -5,7 +5,7 @@ specials_stl <- fabletools::new_specials(
     args <- as.list(environment())
     args <- args[!map_lgl(args, rlang::is_missing)]
 
-    if(isFALSE(is.finite(args$window)) && sign(args$window) == 1){
+    if(is.numeric(args$window) && isFALSE(is.finite(args$window)) && sign(args$window) == 1){
       args$window <- NROW(self$data) + 1e7
     }
     if(length(args) > 0){
@@ -17,7 +17,7 @@ specials_stl <- fabletools::new_specials(
     args <- args[!map_lgl(args, rlang::is_missing)]
     args <- args[names(args)!="period"]
 
-    if(isFALSE(is.finite(args$window)) && is.numeric(args$window)){
+    if(is.numeric(args$window) && isFALSE(is.finite(args$window))){
       if(sign(args$window) == 1){
         args$window <- "periodic"
       }
@@ -45,7 +45,7 @@ specials_stl <- fabletools::new_specials(
     args <- as.list(environment())
     args <- args[!map_lgl(args, rlang::is_missing)]
 
-    if(isFALSE(is.finite(args$window)) && sign(args$window) == 1){
+    if(is.numeric(args$window) && isFALSE(is.finite(args$window)) && sign(args$window) == 1){
       args$window <- NROW(self$data) + 1e7
     }
     if(length(args) > 0){
@@ -67,9 +67,29 @@ specials_stl <- fabletools::new_specials(
   .required_specials = c("trend", "season", "lowpass")
 )
 
+# Windows given as mixtime durations (or time units) are converted to a number
+# of observations of the tsibble `data`, or for seasonal windows, a number of
+# seasonal cycles of `period` observations. Other windows are unchanged.
+stl_window <- function(window, data, period = 1){
+  if (inherits(window, "mixtime::mt_unit")) {
+    window <- mixtime::duration(1L, chronon = !!window)
+  }
+  if (!mixtime::is_mixtime(window)) return(window)
+  if (length(window) != 1L || !mixtime::time_is_duration(window)) {
+    abort("A mixtime window must be a single duration, such as `mixtime::years(2L)`.")
+  }
+  n <- if (!is.null(data)) get_frequencies(window, data)
+  if (length(n) != 1L || !is.finite(n) || n <= 0) {
+    abort("Windows can only be positive durations for a time index with units of time, otherwise use a number.")
+  }
+  # The smallest loess window is 3
+  max(3, round(n / period))
+}
+
 estimate_stl <- function(y, trend.args, season.args, lowpass.args, xreg = NULL,
                          iterations = NULL, robust = FALSE,
-                         inner = NULL, outer = NULL, tol = NULL, ...){
+                         inner = NULL, outer = NULL, tol = NULL,
+                         .tsbl = NULL, ...){
   # stats::stl() style arguments (e.g. `t.window`) give defaults for the specials
   dots <- list(...)
   stl_args <- paste0(rep(c("s.", "t.", "l."), each = 3), c("window", "degree", "jump"))
@@ -91,16 +111,23 @@ estimate_stl <- function(y, trend.args, season.args, lowpass.args, xreg = NULL,
   season.args <- map2(season.args, 7 + 4*rank(period, ties.method = "first"),
                       function(x, default_window){
                         x <- c(list(period = x[["period"]]), component_args(x, "s."))
-                        x$window <- x$window %||% default_window
+                        x$window <- stl_window(x$window %||% default_window, .tsbl,
+                                               period = stl_round_period(x$period))
                         x
                       })
   names(season.args) <- sprintf("season_%s", names(season.args) %||% period)
 
+  # Windows of observations (unlike seasonal windows, which count cycles)
+  as_observations <- function(args){
+    args$window <- stl_window(args$window, .tsbl)
+    args
+  }
+
   fit <- stl_engine(
     y, seasons = season.args,
-    trend = component_args(trend.args, "t."),
-    lowpass = component_args(lowpass.args, "l."),
-    xreg = xreg, robust = robust, inner = inner, outer = outer, tol = tol
+    trend = as_observations(component_args(trend.args, "t.")),
+    lowpass = as_observations(component_args(lowpass.args, "l.")),
+    xreg = lapply(xreg, as_observations), robust = robust, inner = inner, outer = outer, tol = tol
   )
 
   seas <- fit$seasonal
@@ -133,7 +160,7 @@ train_stl <- function(.data, formula, specials, iterations = NULL, ...){
   xreg <- Filter(Negate(is.null), specials$xreg)
 
   dcmp <- estimate_stl(y, trend.args, season.args, lowpass.args, xreg = xreg,
-                       iterations = iterations, ...)
+                       iterations = iterations, .tsbl = .data, ...)
   decomposition <- .data %>%
     mutate(!!!dcmp)
 
@@ -384,6 +411,16 @@ model_sum.stl_decomposition <- function(x){
 #'
 #' @section Specials:
 #'
+#' Windows can be given as a number, or as a mixtime duration or time unit
+#' (such as `mixtime::years(2L)`) for series with a time index, which is
+#' converted into a number depending on what the window spans. The `trend()`,
+#' `lowpass()` and `xreg()` windows span observations, so two years is 24
+#' observations of monthly data. The `season()` window instead spans seasonal
+#' cycles (it smooths each season, such as every January, over the years), so
+#' it is divided by the seasonal period: for annual seasonality, a window of
+#' eleven years is 11. Either is rounded to a whole number of at least 3 (and
+#' increased to be odd). The `jump` arguments must be numbers.
+#'
 #' \subsection{trend}{
 #' The `trend` special is used to specify the trend extraction parameters.
 #' \preformatted{
@@ -391,7 +428,7 @@ model_sum.stl_decomposition <- function(x){
 #' }
 #'
 #' \tabular{ll}{
-#'   `window` \tab The span (in lags) of the loess window, which should be odd. If NULL, the default, nextodd(ceiling((1.5*period) / (1-(1.5/s.window)))), is taken using the longest seasonal period. Non-seasonal series default to a tenth of the series length (at least 5).\cr
+#'   `window` \tab The span (in observations) of the loess window, which should be odd. If NULL, the default, nextodd(ceiling((1.5*period) / (1-(1.5/s.window)))), is taken using the longest seasonal period. Non-seasonal series default to a tenth of the series length (at least 5).\cr
 #'   `degree` \tab The degree of locally-fitted polynomial. Should be zero or one. \cr
 #'   `jump`   \tab Integers at least one to increase speed of the respective smoother. Linear interpolation happens between every `jump`th value.
 #' }
@@ -405,7 +442,7 @@ model_sum.stl_decomposition <- function(x){
 #'
 #' \tabular{ll}{
 #'   `period` \tab The periodic nature of the seasonality. This can be either a number indicating the number of observations in each seasonal period, text to indicate the duration of the seasonal period (for example, annual seasonality would be "1 year"), or a mixtime duration or time unit (such as `mixtime::years(1L)` or `mixtime::cal_gregorian$year(1L)`). Seasonality is only estimated if the series has more than two periods of observations, with a warning if a specified period is dropped for this reason.\cr
-#'   `window` \tab The span (in lags) of the loess window, which should be odd. If the `window` is set to `"periodic"` or `Inf`, the seasonal pattern will be fixed (non-integer periods are rounded down for this). The window size should be odd and at least 7, according to Cleveland et al. The default (NULL) will choose an appropriate default, for a dataset with one seasonal pattern this would be 11, the second larger seasonal window would be 15, then 19, 23, ... onwards.\cr
+#'   `window` \tab The span (in seasonal cycles) of the loess window, which should be odd. If the `window` is set to `"periodic"` or `Inf`, the seasonal pattern will be fixed (non-integer periods are rounded down for this). The window size should be odd and at least 7, according to Cleveland et al. The default (NULL) will choose an appropriate default, for a dataset with one seasonal pattern this would be 11, the second larger seasonal window would be 15, then 19, 23, ... onwards.\cr
 #'   `degree` \tab The degree of locally-fitted polynomial. Should be zero or one. \cr
 #'   `jump`   \tab Integers at least one to increase speed of the respective smoother. Linear interpolation happens between every `jump`th value.
 #' }

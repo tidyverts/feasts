@@ -47,6 +47,10 @@ the times and durations returned by feasts.
 * Seasonal periods can be given as mixtime time units, such as
   `mixtime::cal_gregorian$year(1L)` (requires the development version of
   `{fabletools}`).
+* `STL()` windows can be mixtime durations or time units, such as
+  `trend(window = mixtime::years(2L))`. Windows for the trend, low-pass filter
+  and regressors are converted to observations, and seasonal windows to the
+  number of seasonal cycles.
 * `X_13ARIMA_SEATS()` keeps the input index class in its components.
 * Added `glance()` for `STL()` models, showing the loess window sizes used
   (#154).

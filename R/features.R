@@ -74,7 +74,8 @@ feat_stl <- function(x, .period, s.window = 11, .index = NULL, ...){
   }
 
   dcmp <- eval_tidy(quo(estimate_stl(x, trend.args = list(),
-                    season.args = season.args, lowpass.args = list(), !!!dots)))
+                    season.args = season.args, lowpass.args = list(), !!!dots,
+                    .tsbl = if (!is.null(.index)) tsibble::tsibble(time = .index, index = time))))
   trend <- dcmp[["trend"]]
   remainder <- dcmp[["remainder"]]
   season_adjust <- dcmp[["season_adjust"]]
