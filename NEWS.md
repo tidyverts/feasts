@@ -13,6 +13,23 @@ the times and durations returned by feasts.
 * `shift_level_max()`, `shift_var_max()` and `shift_kl_max()` now return the
   time of the shift in the class of the time index (e.g. a `Date`), rather than
   an integer position.
+* `STL()` now uses its own compiled implementation of STL rather than
+  `stats::stl()`, generalised to any number of seasonal components (#62).
+  * Non-seasonal series now have their trend estimated with STL's loess
+    smoother (and robustness weights) instead of `stats::supsmu()`, so
+    `trend()` options are respected (#146). This also changes `feat_stl()`
+    for non-seasonal series. The default trend window is a tenth of the
+    series length.
+  * Multiple seasonal components are now estimated jointly within each
+    iteration of STL's inner loop, rather than by repeatedly calling
+    `stats::stl()`. `iterations` now sets the number of inner loop
+    iterations.
+  * Periodic seasonality is estimated within the decomposition, so the
+    seasonal component is exactly periodic and consistent with the trend.
+  * Robust decompositions use an exact median for the robustness weights,
+    which `stats::stl()` sometimes computes incorrectly.
+  * Single seasonal decompositions are otherwise identical to `stats::stl()`,
+    and the decomposition is faster.
 
 ## Improvements
 

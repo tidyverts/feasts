@@ -16,3 +16,4 @@
 ^\.github$
 ^CRAN-SUBMISSION$
 ^_dev$
+^bench$

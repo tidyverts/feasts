@@ -6,3 +6,6 @@ inst/doc
 tests/testthat/Rplots.pdf
 revdep
 /_dev/
+src/*.o
+src/*.so
+src/*.dll

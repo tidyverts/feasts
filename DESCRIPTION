@@ -11,7 +11,8 @@ Authors@R: c(
     person("Earo", "Wang", role = "aut"),
     person("Di", "Cook", role = "ctb"),
     person("Thiyanga", "Talagala", role = "ctb", comment = "Correlation features"),
-    person("Leanne", "Chhay", role = "ctb", comment = "Guerrero's method")
+    person("Leanne", "Chhay", role = "ctb", comment = "Guerrero's method"),
+    person("R Core Team", role = c("ctb", "cph"), comment = "STL loess smoothers in src/stl.cpp, ported from R's stats package")
     )
 Depends:
     R (>= 3.5.0),
@@ -43,6 +44,8 @@ Suggests:
     fracdiff,
     fable,
     ggrepel
+LinkingTo:
+    cpp11
 ByteCompile: true
 VignetteBuilder: knitr
 License: GPL-3

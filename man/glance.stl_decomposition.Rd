@@ -13,16 +13,15 @@
 }
 \value{
 A one row \code{\link[tibble:tibble]{tibble::tibble()}} with columns:
-\\describe{
-\\item{trend_window}{The window used to estimate the trend.}
-\\item{season_*_window}{The window used for each seasonal component. This
+\describe{
+\item{trend_window}{The window used to estimate the trend.}
+\item{season_*_window}{The window used for each seasonal component. This
 is \code{Inf} for periodic (fixed) seasonality.}
-\\item{lowpass_window}{The window used for the low-pass filter.}
+\item{lowpass_window}{The window used for the low-pass filter.}
 }
-With multiple seasonal components, the trend and low-pass windows are those
-used for the seasonal component with the longest period, which produces the
-trend. Non-seasonal series have their trend estimated with
-\code{\link[stats:supsmu]{stats::supsmu()}}, so the trend and low-pass windows are \code{NA}.
+With multiple seasonal components, the low-pass window is that used for the
+seasonal component with the longest period. Non-seasonal series have no
+low-pass filter, so the low-pass window is \code{NA}.
 }
 \description{
 Returns the loess window sizes used by the decomposition, including any

@@ -76,9 +76,9 @@ test_that("model based features", {
     as.list(ft),
     list(
       stat_arch_lm = 0.990, coef_hurst = 0.998,
-      trend_strength = 0.985, spikiness = 0.0772,
+      trend_strength = 0.992, spikiness = 0.0273,
       linearity = 178, curvature = 44,
-      stl_e_acf1 = 0.774, stl_e_acf10 = 0.983),
+      stl_e_acf1 = 0.618, stl_e_acf10 = 0.619),
     tolerance = 0.01
   )
 

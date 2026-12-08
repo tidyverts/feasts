@@ -48,58 +48,55 @@ specials_stl <- fabletools::new_specials(
 )
 
 estimate_stl <- function(y, trend.args, season.args, lowpass.args,
-                         iterations = 2, ...){
-  if(any(is.na(y))){
-    abort("STL decomposition does not support series with missing values.")
+                         iterations = NULL, robust = FALSE,
+                         inner = NULL, outer = NULL, ...){
+  # stats::stl() style arguments (e.g. `t.window`) give defaults for the specials
+  dots <- list(...)
+  stl_args <- paste0(rep(c("s.", "t.", "l."), each = 3), c("window", "degree", "jump"))
+  if (length(bad <- setdiff(names2(dots), stl_args)) > 0 || any(names2(dots) == "")) {
+    abort(sprintf("Unknown STL argument(s): %s.", paste0("`", bad, "`", collapse = ", ")))
   }
-  deseas <- y
+  component_args <- function(args, prefix){
+    args <- Filter(Negate(is.null), args)
+    args <- c(args[startsWith(names2(args), prefix)],
+              dots[startsWith(names2(dots), prefix)])
+    args <- args[!duplicated(names(args))]
+    set_names(args, substring(names(args), 3L))
+  }
+
+  inner <- inner %||% iterations
+
   season.args <- Filter(function(x) x[["period"]] > 1, season.args)
   period <- map_dbl(season.args, function(x) x[["period"]])
   season.args <- map2(season.args, 7 + 4*rank(period, ties.method = "first"),
                       function(x, default_window){
-                        x$s.window <- x$s.window %||% default_window
+                        x <- c(list(period = x[["period"]]), component_args(x, "s."))
+                        x$window <- x$window %||% default_window
                         x
                       })
-  season.args <- season.args[order(period)]
-  seas <- set_names(as.list(rep(0, length(season.args))),
-                    sprintf("season_%s", names(season.args)%||%map(season.args, function(x) x[["period"]])))
-  season_windows <- set_names(rep(NA_real_, length(seas)), sprintf("%s_window", names(seas)))
-  trend_window <- lowpass_window <- NA_real_
-  if(length(season.args) > 0){
-    for (j in seq_len(iterations))
-    {
-      for (i in seq_along(season.args))
-      {
-        freq <- season.args[[i]][[1]]
-        # stl() truncates non-integer periods when smoothing, but not when
-        # averaging periodic seasonality, which misaligns the seasons (#155)
-        if(is.character(season.args[[i]]$s.window)) freq <- floor(freq)
-        deseas <- ts(deseas + seas[[i]], frequency = freq)
-        fit <- eval_tidy(expr(stl(deseas, !!!c(trend.args, season.args[[i]][-1], lowpass.args), ...)))
-        seas[[i]] <- as.numeric(fit$time.series[, "seasonal"])
-        # stl() uses an arbitrarily large window for periodic seasonality
-        season_windows[[i]] <- if(is.character(season.args[[i]]$s.window)) Inf else fit$win[["s"]]
-        deseas <- deseas - seas[[i]]
-      }
-    }
-    trend <- fit$time.series[, "trend"]
-    trend_window <- fit$win[["t"]]
-    lowpass_window <- fit$win[["l"]]
-  }
-  else{
-    trend <- stats::supsmu(seq_along(y), y)$y
-  }
+  names(season.args) <- sprintf("season_%s", names(season.args) %||% period)
 
-  trend <- as.numeric(trend)
-  deseas <- as.numeric(deseas)
+  fit <- stl_engine(
+    y, seasons = season.args,
+    trend = component_args(trend.args, "t."),
+    lowpass = component_args(lowpass.args, "l."),
+    robust = robust, inner = inner, outer = outer
+  )
+
+  seas <- fit$seasonal
+  windows <- fit$windows
+  season_windows <- set_names(windows$seasonal, sprintf("%s_window", names(seas)))
+  lowpass_window <- if (length(seas) > 0) as.double(windows$lowpass[[length(seas)]]) else NA_real_
+  deseas <- fit$trend + fit$remainder
   structure(
-    list2(trend = trend, !!!seas, remainder = deseas - trend, season_adjust = deseas),
-    windows = c(trend_window = trend_window, season_windows,
+    list2(trend = fit$trend, !!!seas, remainder = fit$remainder,
+          season_adjust = deseas),
+    windows = c(trend_window = as.double(windows$trend), season_windows,
                 lowpass_window = lowpass_window)
   )
 }
 
-train_stl <- function(.data, formula, specials, iterations = 2, ...){
+train_stl <- function(.data, formula, specials, iterations = NULL, ...){
   stopifnot(is_tsibble(.data))
 
   y <- .data[[measured_vars(.data)]]
@@ -121,10 +118,10 @@ train_stl <- function(.data, formula, specials, iterations = 2, ...){
   })
   names(seasonalities) <- seas_cols
 
+  add_terms <- function(x) reduce(syms(x), function(x, y) call2("+", x, y))
   aliases <- list2(
-    !!measured_vars(.data) := reduce(syms(c("trend", seas_cols, "remainder")),
-                                   function(x,y) call2("+", x, y)),
-    season_adjust = call2("+", sym("trend"), sym("remainder"))
+    !!measured_vars(.data) := add_terms(c("trend", seas_cols, "remainder")),
+    season_adjust = add_terms(c("trend", "remainder"))
   )
 
   structure(
@@ -154,16 +151,15 @@ components.stl_decomposition <- function(object, ...){
 #' @param ... Unused.
 #'
 #' @return A one row [`tibble::tibble()`] with columns:
-#' \\describe{
-#'   \\item{trend_window}{The window used to estimate the trend.}
-#'   \\item{season_*_window}{The window used for each seasonal component. This
+#' \describe{
+#'   \item{trend_window}{The window used to estimate the trend.}
+#'   \item{season_*_window}{The window used for each seasonal component. This
 #'   is `Inf` for periodic (fixed) seasonality.}
-#'   \\item{lowpass_window}{The window used for the low-pass filter.}
+#'   \item{lowpass_window}{The window used for the low-pass filter.}
 #' }
-#' With multiple seasonal components, the trend and low-pass windows are those
-#' used for the seasonal component with the longest period, which produces the
-#' trend. Non-seasonal series have their trend estimated with
-#' [stats::supsmu()], so the trend and low-pass windows are `NA`.
+#' With multiple seasonal components, the low-pass window is that used for the
+#' seasonal component with the longest period. Non-seasonal series have no
+#' low-pass filter, so the low-pass window is `NA`.
 #'
 #' @examples
 #' as_tsibble(USAccDeaths) %>%
@@ -253,11 +249,31 @@ model_sum.stl_decomposition <- function(x){
 
 #' Multiple seasonal decomposition by Loess
 #'
-#' @inherit forecast::mstl
+#' Decompose a time series into trend, any number of seasonal components, and
+#' remainder using STL (Cleveland et al., 1990).
+#'
+#' Each iteration of STL's inner loop estimates every seasonal component in
+#' turn (in order of increasing period) from the series with the trend and all
+#' other seasonal components removed, and then smooths the seasonally adjusted
+#' series to estimate the trend. With a single seasonal component this is
+#' identical to [stats::stl()], and with no seasonal components the trend is
+#' estimated with loess. Robustness iterations reweight observations based on
+#' the remainder of the full decomposition.
+#'
+#' The decomposition differs from [stats::stl()] in two respects. Periodic
+#' (fixed) seasonality is estimated within each iteration as the average of
+#' each cycle-subseries, rather than by averaging the seasonal component after
+#' the decomposition. The median absolute remainder used for the robustness
+#' weights is computed exactly, which [stats::stl()] occasionally fails to do.
 #'
 #' @inheritParams classical_decomposition
-#' @param iterations Number of iterations to use to refine the seasonal component.
-#' @param ... Other arguments passed to [stats::stl()].
+#' @param iterations Number of inner loop iterations, in which the seasonal
+#' components and trend are each re-estimated. Defaults to 2, or 1 if `robust
+#' = TRUE` (as in [stats::stl()]).
+#' @param ... Other arguments for the decomposition: `robust` (logical) to use
+#' robustness weights, `outer` for the number of robustness iterations, and
+#' [stats::stl()] style arguments (such as `s.window` or `t.degree`), which give
+#' defaults for the `season()`, `trend()` and `lowpass()` specials.
 #'
 #' @return A [`fabletools::dable()`] containing the decomposed trend, seasonality
 #' and remainder from the STL decomposition.
@@ -271,7 +287,7 @@ model_sum.stl_decomposition <- function(x){
 #' }
 #'
 #' \tabular{ll}{
-#'   `window` \tab The span (in lags) of the loess window, which should be odd. If NULL, the default, nextodd(ceiling((1.5*period) / (1-(1.5/s.window)))), is taken.\cr
+#'   `window` \tab The span (in lags) of the loess window, which should be odd. If NULL, the default, nextodd(ceiling((1.5*period) / (1-(1.5/s.window)))), is taken using the longest seasonal period. Non-seasonal series default to a tenth of the series length (at least 5).\cr
 #'   `degree` \tab The degree of locally-fitted polynomial. Should be zero or one. \cr
 #'   `jump`   \tab Integers at least one to increase speed of the respective smoother. Linear interpolation happens between every `jump`th value.
 #' }
@@ -312,10 +328,16 @@ model_sum.stl_decomposition <- function(x){
 #'   model(STL(value ~ trend(window = 10))) %>%
 #'   components()
 #'
+#' # Multiple seasonality
+#' elec <- tsibbledata::vic_elec[1:(48*7*8),]
+#' elec %>%
+#'   model(STL(Demand ~ season(period = "day") + season(period = "week"))) %>%
+#'   components()
+#'
 #' @importFrom stats ts stl
 #' @importFrom fabletools new_model_class new_model_definition
 #' @export
-STL <- function(formula, iterations = 2, ...){
+STL <- function(formula, iterations = NULL, ...){
   dcmp <- new_model_class("STL",
                           train = train_stl, specials = specials_stl,
                           check = all_tsbl_checks)

@@ -1,5 +1,193 @@
 context("test-stl")
 
+expect_stl_equal_stats <- function(x, ..., tolerance = 1e-12){
+  ref <- stats::stl(x, ...)
+  fit <- engine_as_stats(x, ...)
+  expect_equal(fit$seasonal[[1]], as.numeric(ref$time.series[, "seasonal"]), tolerance = tolerance)
+  expect_equal(fit$trend, as.numeric(ref$time.series[, "trend"]), tolerance = tolerance)
+  expect_equal(fit$remainder, as.numeric(ref$time.series[, "remainder"]), tolerance = tolerance)
+  expect_equal(fit$weights, ref$weights, tolerance = tolerance)
+  if (!is.character(list(...)[[1]])) {
+    expect_equal(
+      c(s = fit$windows$seasonal, t = fit$windows$trend, l = fit$windows$lowpass),
+      ref$win
+    )
+  }
+  expect_equal(c(s = fit$jumps$seasonal, t = fit$jumps$trend, l = fit$jumps$lowpass),
+               ref$jump)
+  expect_equal(c(s = fit$degrees$seasonal, t = fit$degrees$trend, l = fit$degrees$lowpass),
+               ref$deg)
+}
+
+# ---- Equivalence with stats::stl() ------------------------------------------
+
+test_that("STL engine is equivalent to stats::stl() for single seasonality", {
+  set.seed(2026)
+  series <- list(
+    nottem = nottem, co2 = co2, UKgas = log(UKgas), USAccDeaths = USAccDeaths,
+    AirPassengers = log(AirPassengers),
+    weekly = ts(cumsum(rnorm(157)) + sin(2 * pi * (1:157) / 7), frequency = 7),
+    hourly = ts(rnorm(24 * 9) + cos(2 * pi * (1:216) / 24), frequency = 24),
+    biannual = ts(rnorm(15), frequency = 2),
+    short = ts(rnorm(13), frequency = 6)
+  )
+  for (x in series) {
+    expect_stl_equal_stats(x, s.window = 7)
+    expect_stl_equal_stats(x, s.window = 13, s.degree = 1)
+    expect_stl_equal_stats(x, s.window = 101, t.degree = 0)
+    expect_stl_equal_stats(x, s.window = 9, t.window = 5, l.window = 3, l.degree = 0)
+    expect_stl_equal_stats(x, s.window = 4, t.window = 30)
+    expect_stl_equal_stats(x, s.window = 11, s.jump = 1, t.jump = 1, l.jump = 1)
+    expect_stl_equal_stats(x, s.window = 21, s.jump = 4, t.jump = 7, l.jump = 2)
+    expect_stl_equal_stats(x, s.window = 15, inner = 1)
+    expect_stl_equal_stats(x, s.window = 15, inner = 5)
+  }
+})
+
+test_that("STL engine is equivalent to stats::stl() with non-integer periods", {
+  set.seed(1)
+  x <- ts(sin(2 * pi * (1:300) / 7.5) + rnorm(300, sd = 0.1), frequency = 7.5)
+  expect_stl_equal_stats(x, s.window = 7)
+  x <- ts(rnorm(120), frequency = 365.25 / 7 / 4)
+  expect_stl_equal_stats(x, s.window = 13)
+})
+
+test_that("Robust STL engine is equivalent to stats::stl() when its median is exact", {
+  set.seed(42)
+  configs <- list(
+    list(x = nottem, s.window = 7, outer = 11),
+    list(x = USAccDeaths, s.window = 11, outer = 15),
+    list(x = ts(rnorm(103), frequency = 7), s.window = 9, outer = 15),
+    list(x = log(AirPassengers), s.window = 13, outer = 5),
+    list(x = co2, s.window = 35, outer = 3)
+  )
+  n_checked <- 0
+  for (cfg in configs) {
+    for (inner in 1:2) {
+      args <- list(cfg$x, s.window = cfg$s.window, robust = TRUE, inner = inner)
+      if (!do.call(stats_stl_median_exact, c(args, outer = cfg$outer))) next
+      n_checked <- n_checked + 1
+      do.call(expect_stl_equal_stats, c(args, outer = cfg$outer))
+    }
+  }
+  expect_gte(n_checked, 6)
+})
+
+test_that("Robustness weights use the exact median (unlike stats::stl())", {
+  # At the 12th robustness iteration stats::stl() selects the wrong median
+  x <- nottem
+  expect_false(stats_stl_median_exact(x, s.window = 7, inner = 1, outer = 12))
+
+  prev <- engine_as_stats(x, s.window = 7, inner = 1, outer = 11)
+  fit <- engine_as_stats(x, s.window = 7, inner = 1, outer = 12)
+  expect_equal(fit$weights, ref_rwt(as.numeric(x), prev$trend + prev$seasonal[[1]]))
+})
+
+test_that("Periodic STL closely matches stats::stl() and is exactly periodic", {
+  for (x in list(nottem, USAccDeaths, ts(sin(1:100) + rnorm(100), frequency = 10))) {
+    ref <- stats::stl(x, "periodic")
+    fit <- engine_as_stats(x, s.window = "periodic")
+    expect_equal(fit$seasonal[[1]], as.numeric(ref$time.series[, "seasonal"]), tolerance = 1e-5)
+    expect_equal(fit$trend, as.numeric(ref$time.series[, "trend"]), tolerance = 1e-5)
+    expect_equal(fit$windows$seasonal, Inf)
+
+    period <- frequency(x)
+    expect_equal(
+      fit$seasonal[[1]],
+      rep_len(fit$seasonal[[1]][seq_len(period)], length(x))
+    )
+    expect_equal(sum(fit$seasonal[[1]][seq_len(period)]), 0)
+  }
+
+  # Robust periodic seasonality is also exactly periodic
+  fit <- engine_as_stats(nottem, s.window = "periodic", robust = TRUE)
+  expect_equal(fit$seasonal[[1]], rep_len(fit$seasonal[[1]][1:12], length(nottem)))
+})
+
+# ---- Reference implementation ------------------------------------------------
+
+test_that("R reference implementation is equivalent to stats::stl()", {
+  x <- nottem
+  expect_true(stats_stl_median_exact(x, s.window = 7, inner = 1, outer = 3))
+  for (args in list(list(s.window = 7), list(s.window = 11, s.degree = 1, t.degree = 0),
+                    list(s.window = 7, robust = TRUE, outer = 3))) {
+    ref <- do.call(stats::stl, c(list(x), args))
+    fit <- do.call(engine_as_stats, c(list(x), args))
+    out <- ref_stl_from_engine(as.numeric(x), fit, list(list(period = 12)),
+                               inner = ref$inner, outer = ref$outer)
+    expect_equal(out$trend, as.numeric(ref$time.series[, "trend"]), tolerance = 1e-10)
+    expect_equal(out$seasonal[[1]], as.numeric(ref$time.series[, "seasonal"]), tolerance = 1e-10)
+  }
+})
+
+expect_stl_equal_ref <- function(y, seasons = list(), ..., inner = 2, outer = 0){
+  fit <- stl_engine(y, seasons, ..., inner = inner, outer = outer)
+  ref <- ref_stl_from_engine(y, fit, seasons, inner, outer)
+  expect_equal(fit$trend, ref$trend, tolerance = 1e-10)
+  expect_equal(unname(fit$seasonal), ref$seasonal, tolerance = 1e-10)
+  expect_equal(fit$weights, ref$weights, tolerance = 1e-10)
+  expect_equal(fit$trend + Reduce(`+`, fit$seasonal, numeric(length(y))) + fit$remainder, y)
+  invisible(fit)
+}
+
+test_that("Non-seasonal STL matches the reference implementation", {
+  set.seed(10)
+  y <- cumsum(rnorm(150))
+  expect_stl_equal_ref(y)
+  expect_stl_equal_ref(y, trend = list(window = 21, degree = 0))
+  expect_stl_equal_ref(y, trend = list(window = 9, jump = 1))
+  expect_stl_equal_ref(y, trend = list(window = 301))
+  expect_stl_equal_ref(y, trend = list(window = 15), inner = 1, outer = 5)
+  expect_stl_equal_ref(as.numeric(WWWusage), inner = 1, outer = 15)
+
+  # Without robustness weights, the trend is a single loess smooth
+  fit <- stl_engine(y, trend = list(window = 31))
+  expect_equal(fit$trend, ref_stless(y, 31, 1, 4), tolerance = 1e-10)
+  expect_equal(fit$trend, stl_engine(y, trend = list(window = 31), inner = 1)$trend)
+})
+
+test_that("Multiple seasonal STL matches the reference implementation", {
+  set.seed(11)
+  t <- seq_len(240)
+  y <- sin(2 * pi * t / 4) + 2 * cos(2 * pi * t / 12) + t / 50 + rnorm(240, sd = 0.3)
+  expect_stl_equal_ref(y, list(list(period = 4, window = 11), list(period = 12, window = 15)))
+  expect_stl_equal_ref(y, list(list(period = 4, window = 7, degree = 1),
+                               list(period = 12, window = "periodic")), inner = 3)
+  expect_stl_equal_ref(y, list(list(period = 4, window = 11), list(period = 12, window = 15)),
+                       robust = TRUE, outer = 3)
+  expect_stl_equal_ref(y, list(list(period = 3, window = 9), list(period = 4, window = 11),
+                               list(period = 12, window = 15)),
+                       trend = list(window = 31), lowpass = list(degree = 0))
+})
+
+# ---- Engine behaviour ----------------------------------------------------------
+
+test_that("STL engine resolves default windows", {
+  # Trend window follows stats::stl() using the longest period
+  fit <- stl_engine(as.numeric(nottem), list(list(period = 4, window = 11),
+                                             list(period = 12, window = 15)))
+  expect_equal(fit$windows$trend, stats::stl(nottem, 15)$win[["t"]])
+  expect_equal(fit$windows$lowpass, c(5L, 13L))
+
+  # Non-seasonal series use a tenth of the series, and at least 5
+  expect_equal(stl_engine(rnorm(200))$windows$trend, 21)
+  expect_equal(stl_engine(rnorm(20))$windows$trend, 5)
+})
+
+test_that("STL engine validates inputs", {
+  expect_error(stl_engine(c(1, NA, 3)), "missing values")
+  expect_error(stl_engine(rnorm(20), list(list(period = 12, window = 7))), "two seasonal periods")
+  expect_error(stl_engine(rnorm(50), list(list(period = 1.5, window = 7))), "at least 2")
+  expect_error(stl_engine(rnorm(50), list(list(period = 4, window = "weekly"))), "periodic")
+  expect_error(stl_engine(rnorm(50), list(list(period = 4))), "window")
+  expect_error(stl_engine(rnorm(50), trend = list(degree = 2)), "degree")
+  expect_error(stl_engine(rnorm(50), list(list(period = 4, window = 7),
+                                          list(period = 4.5, window = 7))), "different period")
+  expect_error(stl_engine(rnorm(50), inner = 0), "at least 1")
+})
+
+# ---- STL() model ----------------------------------------------------------------
+
 test_that("Seasonal STL", {
   tsbl_uad <- as_tsibble(USAccDeaths)
   dcmp <- tsbl_uad %>% model(STL(value)) %>% components()
@@ -23,26 +211,54 @@ test_that("Seasonal STL", {
   )
 })
 
+test_that("STL passes options through to the decomposition", {
+  tsbl_uad <- as_tsibble(USAccDeaths)
+  dcmp <- tsbl_uad %>%
+    model(STL(value ~ trend(window = 15, degree = 0) + season(window = 9, degree = 1) +
+                lowpass(window = 15), robust = TRUE)) %>%
+    components()
+  ref <- stats::stl(USAccDeaths, s.window = 9, s.degree = 1, t.window = 15,
+                    t.degree = 0, l.window = 15, robust = TRUE)
+  skip_if_not(stats_stl_median_exact(USAccDeaths, s.window = 9, s.degree = 1, t.window = 15,
+                                     t.degree = 0, l.window = 15, inner = 1, outer = 15))
+  expect_equivalent(dcmp$trend, unclass(ref$time.series[, "trend"]))
+  expect_equivalent(dcmp$season_year, unclass(ref$time.series[, "seasonal"]))
+
+  # stats::stl() style arguments are defaults for the specials
+  dcmp2 <- tsbl_uad %>%
+    model(STL(value ~ trend(degree = 0) + season(degree = 1), t.window = 15,
+              s.window = 9, l.window = 15, robust = TRUE)) %>%
+    components()
+  expect_equal(dcmp2$trend, dcmp$trend)
+
+  expect_warning(
+    tsbl_uad %>% model(STL(value, na.action = na.omit)),
+    "Unknown STL argument"
+  )
+})
 
 test_that("Non-seasonal STL", {
   tsbl_www <- as_tsibble(WWWusage)
   dcmp <- tsbl_www %>% model(STL(value)) %>% components()
-  stats_dcmp <- stats::supsmu(seq_along(WWWusage), WWWusage)
+  ref <- ref_stless(as.numeric(WWWusage), 11, 1, 2)
 
-  expect_equivalent(
-    dcmp$trend,
-    stats_dcmp$y
-  )
-  expect_equivalent(
-    dcmp$remainder,
-    unclass(WWWusage - stats_dcmp$y)
-  )
-  expect_equal(
-    dcmp$value,
-    dcmp$season_adjust
-  )
+  expect_equivalent(dcmp$trend, ref, tolerance = 1e-10)
+  expect_equal(dcmp$remainder, dcmp$value - dcmp$trend)
+  expect_equal(dcmp$value, dcmp$season_adjust)
 })
 
+test_that("Non-seasonal STL respects the trend window (#146)", {
+  set.seed(146)
+  aus_beer <- tsibble(t = seq_len(100), y = cumsum(rnorm(100)), index = t)
+  trend <- function(w){
+    aus_beer %>%
+      model(STL(y ~ trend(window = w) + season(period = 1))) %>%
+      components() %>%
+      dplyr::pull(trend)
+  }
+  expect_false(isTRUE(all.equal(trend(3), trend(33))))
+  expect_equivalent(trend(33), ref_stless(aus_beer$y, 33, 1, 4), tolerance = 1e-10)
+})
 
 test_that("Multiple seasonality STL", {
   dt <- tsibble(idx = seq_len(100),
@@ -77,9 +293,14 @@ test_that("Multiple seasonality STL", {
     expect_equal(
       dcmp$trend + dcmp$remainder
     )
+
+  # The order of the seasonal specials does not matter
+  dcmp2 <- dt %>% model(STL(y ~ season(7) + season(4))) %>% components()
+  expect_equal(dcmp2$season_4, dcmp$season_4)
+  expect_equal(dcmp2$trend, dcmp$trend)
 })
 
-test_that("Periodic STL decomposition with non-integer period", {
+test_that("Periodic STL decomposition with non-integer period (#155)", {
   y <- sin(2 * pi * seq_len(200) / 10.25)
   tsbl <- tsibble::tsibble(t = seq_along(y), y = y, index = t)
 
@@ -88,8 +309,11 @@ test_that("Periodic STL decomposition with non-integer period", {
     components()
   expect_equal(
     dcmp$season_10.25,
-    as.numeric(stats::stl(ts(y, frequency = 10), "periodic")$time.series[, "seasonal"])
+    as.numeric(stats::stl(ts(y, frequency = 10), "periodic")$time.series[, "seasonal"]),
+    tolerance = 1e-5
   )
+  # Seasonality repeats with the truncated period
+  expect_equal(dcmp$season_10.25, rep_len(dcmp$season_10.25[1:10], 200))
 
   # An infinite window is also periodic
   inf_dcmp <- tsbl %>%
@@ -116,9 +340,10 @@ test_that("STL glance shows window sizes", {
   expect_equal(out$trend_window, 21)
   expect_equal(out$season_4_window, Inf)
   expect_equal(out$season_7_window, 15)
+  expect_equal(out$lowpass_window, 7)
 
   out <- as_tsibble(WWWusage) %>% model(STL(value)) %>% fabletools::glance()
-  expect_equal(out$trend_window, NA_real_)
+  expect_equal(out$trend_window, 11)
   expect_equal(out$lowpass_window, NA_real_)
 })
 

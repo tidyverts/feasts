@@ -4,27 +4,41 @@
 \alias{STL}
 \title{Multiple seasonal decomposition by Loess}
 \usage{
-STL(formula, iterations = 2, ...)
+STL(formula, iterations = NULL, ...)
 }
 \arguments{
 \item{formula}{Decomposition specification (see "Specials" section).}
 
-\item{iterations}{Number of iterations to use to refine the seasonal component.}
+\item{iterations}{Number of inner loop iterations, in which the seasonal
+components and trend are each re-estimated. Defaults to 2, or 1 if \code{robust = TRUE} (as in \code{\link[stats:stl]{stats::stl()}}).}
 
-\item{...}{Other arguments passed to \code{\link[stats:stl]{stats::stl()}}.}
+\item{...}{Other arguments for the decomposition: \code{robust} (logical) to use
+robustness weights, \code{outer} for the number of robustness iterations, and
+\code{\link[stats:stl]{stats::stl()}} style arguments (such as \code{s.window} or \code{t.degree}), which give
+defaults for the \code{season()}, \code{trend()} and \code{lowpass()} specials.}
 }
 \value{
 A \code{\link[fabletools:dable]{fabletools::dable()}} containing the decomposed trend, seasonality
 and remainder from the STL decomposition.
 }
 \description{
-Decompose a time series into seasonal, trend and remainder components.
-Seasonal components are estimated iteratively using STL. Multiple seasonal periods are
-allowed. The trend component is computed for the last iteration of STL.
-Non-seasonal time series are decomposed into trend and remainder only.
-In this case, \code{\link[stats:supsmu]{stats::supsmu()}} is used to estimate the trend.
-Optionally, the time series may be Box-Cox transformed before decomposition.
-Unlike \code{\link[stats:stl]{stats::stl()}}, \code{mstl} is completely automated.
+Decompose a time series into trend, any number of seasonal components, and
+remainder using STL (Cleveland et al., 1990).
+}
+\details{
+Each iteration of STL's inner loop estimates every seasonal component in
+turn (in order of increasing period) from the series with the trend and all
+other seasonal components removed, and then smooths the seasonally adjusted
+series to estimate the trend. With a single seasonal component this is
+identical to \code{\link[stats:stl]{stats::stl()}}, and with no seasonal components the trend is
+estimated with loess. Robustness iterations reweight observations based on
+the remainder of the full decomposition.
+
+The decomposition differs from \code{\link[stats:stl]{stats::stl()}} in two respects. Periodic
+(fixed) seasonality is estimated within each iteration as the average of
+each cycle-subseries, rather than by averaging the seasonal component after
+the decomposition. The median absolute remainder used for the robustness
+weights is computed exactly, which \code{\link[stats:stl]{stats::stl()}} occasionally fails to do.
 }
 \section{Specials}{
 
@@ -36,7 +50,7 @@ trend(window, degree, jump)
 }
 
 \tabular{ll}{
-\code{window} \tab The span (in lags) of the loess window, which should be odd. If NULL, the default, nextodd(ceiling((1.5*period) / (1-(1.5/s.window)))), is taken.\cr
+\code{window} \tab The span (in lags) of the loess window, which should be odd. If NULL, the default, nextodd(ceiling((1.5*period) / (1-(1.5/s.window)))), is taken using the longest seasonal period. Non-seasonal series default to a tenth of the series length (at least 5).\cr
 \code{degree} \tab The degree of locally-fitted polynomial. Should be zero or one. \cr
 \code{jump}   \tab Integers at least one to increase speed of the respective smoother. Linear interpolation happens between every \code{jump}th value.
 }
@@ -75,10 +89,13 @@ as_tsibble(USAccDeaths) \%>\%
   model(STL(value ~ trend(window = 10))) \%>\%
   components()
 
+# Multiple seasonality
+elec <- tsibbledata::vic_elec[1:(48*7*8),]
+elec \%>\%
+  model(STL(Demand ~ season(period = "day") + season(period = "week"))) \%>\%
+  components()
+
 }
 \references{
 R. B. Cleveland, W. S. Cleveland, J.E. McRae, and I. Terpenning (1990) STL: A Seasonal-Trend Decomposition Procedure Based on Loess. Journal of Official Statistics, 6, 3–73.
-}
-\seealso{
-\code{\link[stats:stl]{stats::stl()}}, \code{\link[stats:supsmu]{stats::supsmu()}}
 }

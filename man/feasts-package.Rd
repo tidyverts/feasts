@@ -34,6 +34,7 @@ Other contributors:
   \item Di Cook [contributor]
   \item Thiyanga Talagala (Correlation features) [contributor]
   \item Leanne Chhay (Guerrero's method) [contributor]
+  \item R Core Team (STL loess smoothers in src/stl.cpp, ported from R's stats package) [contributor, copyright holder]
 }
 
 }
