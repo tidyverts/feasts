@@ -97,28 +97,19 @@ bool stlest(const double* y, int n, int len, int ideg, double xs, double* ys,
   return true;
 }
 
-// Loess smoothing of y (length n) into ys, evaluated every njump points with
-// linear interpolation between. res is workspace of at least length n.
-void stless(const double* y, int n, int len, int ideg, int njump, bool use_rw,
-            const double* rw, double* ys, double* res) {
-  if (n < 2) {
-    ys[0] = y[0];
-    return;
-  }
+// Local fitting along 1..n with STL's loess windows: fit(i, nleft, nright)
+// sets ys[i] (0-indexed) from a fit using points nleft..nright (1-indexed),
+// the len nearest neighbours of i + 1. Fits are made every njump points (and at
+// the last point), with linear interpolation between.
+template <class Fit>
+void loess_scan(int n, int len, int njump, double* ys, Fit fit) {
   int newnj = std::min(njump, n - 1);
   int nleft = 1, nright = n;
-
-  auto fit = [&](int i) {  // i is 0-indexed
-    if (!stlest(y, n, len, ideg, static_cast<double>(i + 1), &ys[i], nleft,
-                nright, res, use_rw, rw)) {
-      ys[i] = y[i];
-    }
-  };
 
   if (len >= n) {
     nleft = 1;
     nright = n;
-    for (int i = 0; i < n; i += newnj) fit(i);
+    for (int i = 0; i < n; i += newnj) fit(i, nleft, nright);
   } else {
     int nsh = (len + 1) / 2;
     if (newnj == 1) {
@@ -129,7 +120,7 @@ void stless(const double* y, int n, int len, int ideg, int njump, bool use_rw,
           ++nleft;
           ++nright;
         }
-        fit(i);
+        fit(i, nleft, nright);
       }
     } else {
       for (int i = 0; i < n; i += newnj) {
@@ -143,7 +134,7 @@ void stless(const double* y, int n, int len, int ideg, int njump, bool use_rw,
           nleft = i + 1 - nsh + 1;
           nright = len + i + 1 - nsh;
         }
-        fit(i);
+        fit(i, nleft, nright);
       }
     }
   }
@@ -157,13 +148,30 @@ void stless(const double* y, int n, int len, int ideg, int njump, bool use_rw,
     }
     int k = (n - 1) / newnj * newnj;
     if (k != n - 1) {
-      fit(n - 1);
+      // As in stats::stl(), the last point uses the window of the last fit
+      fit(n - 1, nleft, nright);
       double delta = (ys[n - 1] - ys[k]) / static_cast<double>(n - 1 - k);
       for (int j = k + 1; j < n - 1; ++j) {
         ys[j] = ys[k] + delta * static_cast<double>(j - k);
       }
     }
   }
+}
+
+// Loess smoothing of y (length n) into ys, evaluated every njump points with
+// linear interpolation between. res is workspace of at least length n.
+void stless(const double* y, int n, int len, int ideg, int njump, bool use_rw,
+            const double* rw, double* ys, double* res) {
+  if (n < 2) {
+    ys[0] = y[0];
+    return;
+  }
+  loess_scan(n, len, njump, ys, [&](int i, int nleft, int nright) {
+    if (!stlest(y, n, len, ideg, static_cast<double>(i + 1), &ys[i], nleft,
+                nright, res, use_rw, rw)) {
+      ys[i] = y[i];
+    }
+  });
 }
 
 // Moving average of x (length n) with window len, giving n - len + 1 values.
