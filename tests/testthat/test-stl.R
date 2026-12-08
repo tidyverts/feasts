@@ -52,6 +52,16 @@ test_that("STL engine is equivalent to stats::stl() with non-integer periods", {
   expect_stl_equal_stats(x, s.window = 13)
 })
 
+test_that("STL rounds near-integer periods, as stats::ts() does", {
+  y <- as.numeric(nottem)
+  for (period in c(49 * (1/49) * 7, 12 - 1e-9, 12 + 1e-9)) {
+    fit <- stl_engine(y, list(list(period = period, window = 11)))
+    ref <- stats::stl(ts(y, frequency = period), s.window = 11)
+    expect_equal(fit$seasonal[[1]], as.numeric(ref$time.series[, "seasonal"]), tolerance = 1e-12)
+    expect_equal(fit$trend, as.numeric(ref$time.series[, "trend"]), tolerance = 1e-12)
+  }
+})
+
 test_that("Robust STL engine is equivalent to stats::stl() when its median is exact", {
   set.seed(42)
   configs <- list(

@@ -13,6 +13,13 @@ stl_deg_check <- function(deg, what){
 stl_jump <- function(jump, window){
   max(1L, as.integer(jump %||% ceiling(window/10)))
 }
+# Seasonal periods which are an integer up to rounding error are made exact, as
+# in stats::ts(), since non-integer periods are otherwise truncated.
+stl_round_period <- function(period){
+  near <- which(abs(period - round(period)) < getOption("ts.eps"))
+  period[near] <- round(period[near])
+  period
+}
 stl_is_periodic <- function(window){
   if (is.character(window)) {
     if (is.na(pmatch(window, "periodic"))) {
@@ -96,6 +103,7 @@ stl_engine <- function(y, seasons = list(), trend = list(), lowpass = list(),
     if (!is.numeric(period) || length(period) != 1L || period < 2) {
       abort("Seasonal periods must be a single number of at least 2.")
     }
+    period <- stl_round_period(period)
     if (n <= 2 * period) {
       abort("The series must contain more than two seasonal periods.")
     }
