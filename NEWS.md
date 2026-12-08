@@ -44,6 +44,9 @@ the times and durations returned by feasts.
   `degree` options of `xreg()`.
 * Fixed `generate()` for non-seasonal `STL()` decompositions giving a warning
   and bootstrapping with shorter blocks than intended.
+* Seasonal periods can be given as mixtime time units, such as
+  `mixtime::cal_gregorian$year(1L)` (requires the development version of
+  `{fabletools}`).
 * `X_13ARIMA_SEATS()` keeps the input index class in its components.
 * Added `glance()` for `STL()` models, showing the loess window sizes used
   (#154).

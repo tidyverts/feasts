@@ -655,3 +655,15 @@ test_that("STL needs more than two periods for seasonality", {
   expect_warning(out <- dcmp(14, value ~ season(49 * (1/49) * 7)), "not estimated")
   expect_length(grep("^season_[0-9]", names(out)), 0)
 })
+
+test_that("STL accepts a mixtime time unit as the seasonal period", {
+  skip_if(is.null(utils::getS3method(
+    "get_frequencies", "mixtime::mt_unit", optional = TRUE,
+    envir = asNamespace("fabletools")
+  )), "fabletools does not support time units")
+  tsbl <- as_tsibble(USAccDeaths)
+  dcmp <- tsbl %>%
+    model(STL(value ~ season(mixtime::cal_gregorian$year(1L)))) %>%
+    components()
+  expect_equal(dcmp[["season_1 year"]], components(model(tsbl, STL(value)))$season_year)
+})

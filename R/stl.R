@@ -404,7 +404,7 @@ model_sum.stl_decomposition <- function(x){
 #' }
 #'
 #' \tabular{ll}{
-#'   `period` \tab The periodic nature of the seasonality. This can be either a number indicating the number of observations in each seasonal period, or text to indicate the duration of the seasonal window (for example, annual seasonality would be "1 year"). Seasonality is only estimated if the series has more than two periods of observations, with a warning if a specified period is dropped for this reason.\cr
+#'   `period` \tab The periodic nature of the seasonality. This can be either a number indicating the number of observations in each seasonal period, text to indicate the duration of the seasonal period (for example, annual seasonality would be "1 year"), or a mixtime duration or time unit (such as `mixtime::years(1L)` or `mixtime::cal_gregorian$year(1L)`). Seasonality is only estimated if the series has more than two periods of observations, with a warning if a specified period is dropped for this reason.\cr
 #'   `window` \tab The span (in lags) of the loess window, which should be odd. If the `window` is set to `"periodic"` or `Inf`, the seasonal pattern will be fixed (non-integer periods are rounded down for this). The window size should be odd and at least 7, according to Cleveland et al. The default (NULL) will choose an appropriate default, for a dataset with one seasonal pattern this would be 11, the second larger seasonal window would be 15, then 19, 23, ... onwards.\cr
 #'   `degree` \tab The degree of locally-fitted polynomial. Should be zero or one. \cr
 #'   `jump`   \tab Integers at least one to increase speed of the respective smoother. Linear interpolation happens between every `jump`th value.
