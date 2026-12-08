@@ -275,8 +275,12 @@ generate.stl_decomposition <- function(x, new_data, specials = NULL, ...){
     kr <- tsibble::key_rows(new_data)
 
     # Get default bootstrap params
-    period <- max(vapply(x$seasons, `[[`, double(1L), "period"))
-    block_size <- ifelse(period > 1, 2 * period, min(8, floor(length(x)/2)))
+    periods <- vapply(x$seasons, `[[`, double(1L), "period")
+    block_size <- if (length(periods) > 0) {
+      2 * max(periods)
+    } else {
+      min(8, floor(NROW(dcmp) / 2))
+    }
 
     # Block bootstrap
     innov <- lapply(seq_along(kr), function(...) MBB(dcmp[["remainder"]], block_size))

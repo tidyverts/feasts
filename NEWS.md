@@ -42,6 +42,8 @@ the times and durations returned by feasts.
   coefficients are shown with `tidy()`. Coefficients are constant by default,
   or vary smoothly over time (estimated by loess) with the `window` and
   `degree` options of `xreg()`.
+* Fixed `generate()` for non-seasonal `STL()` decompositions giving a warning
+  and bootstrapping with shorter blocks than intended.
 * `X_13ARIMA_SEATS()` keeps the input index class in its components.
 * Added `glance()` for `STL()` models, showing the loess window sizes used
   (#154).

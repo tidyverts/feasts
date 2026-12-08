@@ -589,3 +589,14 @@ test_that("STL default seasonal windows increase with the period", {
   expect_equal(out$season_7_window, 15)
   expect_equal(out$season_30_window, 19)
 })
+
+test_that("generate() bootstraps non-seasonal STL remainders in blocks of 8", {
+  data <- tsibble::tsibble(i = 1:80, y = cumsum(rnorm(80)), index = i)
+  fit <- fabletools::model(data, stl = STL(y))
+  dcmp <- fabletools::components(fit)
+
+  set.seed(1)
+  expect_silent(sim <- fabletools::generate(fit, new_data = data))
+  set.seed(1)
+  expect_equal(sim$.sim, as.numeric(dcmp$trend + MBB(dcmp$remainder, 8)))
+})
