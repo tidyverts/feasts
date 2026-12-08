@@ -27,7 +27,8 @@ specials_stl <- fabletools::new_specials(
     nm <- period
     period <- get_frequencies(period, self$data, .auto = "all")
     if(is.null(names(period))) names(period) <- nm
-    period <- period[NROW(self$data)/period >= 2]
+    # STL needs more than two periods to estimate seasonality
+    period <- period[NROW(self$data) > 2 * stl_round_period(period)]
     if(!is.null(period)){
       map(period, function(.x) c(period = .x, args))
     }

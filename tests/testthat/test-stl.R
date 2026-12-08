@@ -623,3 +623,22 @@ test_that("STL rejects infinite values, as stats::stl() does", {
   )
   expect_true(fabletools::is_null_model(fit[[1]]))
 })
+
+test_that("STL needs more than two periods for seasonality", {
+  dcmp <- function(n, formula = value){
+    as_tsibble(ts(as.numeric(USAccDeaths)[seq_len(n)], frequency = 12, start = 1973)) %>%
+      model(STL({{ formula }})) %>%
+      components()
+  }
+  expect_false("season_year" %in% names(dcmp(23)))
+  expect_false("season_year" %in% names(dcmp(24)))
+  expect_true("season_year" %in% names(dcmp(25)))
+
+  # Only the seasonality with too few observations is dropped
+  out <- dcmp(24, value ~ season(4) + season(12))
+  expect_true("season_4" %in% names(out))
+  expect_false("season_12" %in% names(out))
+
+  # Including periods which are an integer up to rounding error
+  expect_length(grep("^season_[0-9]", names(dcmp(14, value ~ season(49 * (1/49) * 7)))), 0)
+})

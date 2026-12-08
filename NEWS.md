@@ -50,6 +50,9 @@ the times and durations returned by feasts.
 
 ## Bug fixes
 
+* Fixed `STL()` failing for series with exactly two seasonal periods of
+  observations. Like shorter series, they are now decomposed without that
+  seasonality.
 * Fixed `STL()` with periodic seasonality leaving seasonal patterns in the
   remainder when the seasonal period is not an integer (#155).
 * Fixed the `iterations` argument of `STL()` being ignored.
