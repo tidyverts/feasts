@@ -16,6 +16,8 @@
 //     shares with a shorter period, in the same way that the low-pass filter
 //     removes the trend from it, so that the decomposition is unique.
 //   * The inner loop may iterate until the components converge (backfitting).
+//   * Linear regression terms are estimated jointly with the components by
+//     double residual regression.
 //   * With no seasonal components the inner loop reduces to loess smoothing of
 //     the trend, still with optional robustness iterations.
 //   * Periodic seasonality is estimated within the loop as the (robustness
@@ -366,15 +368,72 @@ double relative_change(const std::vector<double>& prev,
   return (mx > mn) ? dif / (mx - mn) : R_PosInf;
 }
 
+// Weighted least squares of e on the columns of E (n x p, column-major) with
+// weights w, by modified Gram-Schmidt. Columns that are (numerically) linearly
+// dependent on earlier columns are aliased: their coefficient is NA.
+std::vector<double> wls(const std::vector<double>& E, const std::vector<double>& e,
+                        const std::vector<double>& w, int n, int p) {
+  std::vector<double> Q(static_cast<std::size_t>(n) * p), R(p * p, 0.), qty(p, 0.);
+  std::vector<bool> keep(p, false);
+  std::vector<double> sw(n);
+  for (int i = 0; i < n; ++i) sw[i] = std::sqrt(w[i]);
+  for (int j = 0; j < p; ++j) {
+    double* q = &Q[static_cast<std::size_t>(j) * n];
+    double norm0 = 0.;
+    for (int i = 0; i < n; ++i) {
+      q[i] = sw[i] * E[static_cast<std::size_t>(j) * n + i];
+      norm0 += q[i] * q[i];
+    }
+    for (int l = 0; l < j; ++l) {
+      if (!keep[l]) continue;
+      const double* ql = &Q[static_cast<std::size_t>(l) * n];
+      double r = 0.;
+      for (int i = 0; i < n; ++i) r += ql[i] * q[i];
+      R[l * p + j] = r;
+      for (int i = 0; i < n; ++i) q[i] -= r * ql[i];
+    }
+    double norm = 0.;
+    for (int i = 0; i < n; ++i) norm += q[i] * q[i];
+    // Tolerance as in lm()
+    if (norm0 <= 0. || std::sqrt(norm) <= 1e-7 * std::sqrt(norm0)) continue;
+    keep[j] = true;
+    norm = std::sqrt(norm);
+    R[j * p + j] = norm;
+    for (int i = 0; i < n; ++i) q[i] /= norm;
+    double r = 0.;
+    for (int i = 0; i < n; ++i) r += q[i] * sw[i] * e[i];
+    qty[j] = r;
+  }
+  std::vector<double> beta(p, NA_REAL);
+  for (int j = p - 1; j >= 0; --j) {
+    if (!keep[j]) continue;
+    double b = qty[j];
+    for (int l = j + 1; l < p; ++l) {
+      if (keep[l]) b -= R[j * p + l] * beta[l];
+    }
+    beta[j] = b / R[j * p + j];
+  }
+  return beta;
+}
+
 }  // namespace
 
-// STL decomposition of y with any number of seasonal components.
+// STL decomposition of y with any number of seasonal components and linear
+// regression terms.
+//
+// Regression coefficients are estimated by double residual regression
+// (Speckman 1988): with the robustness weights fixed, the inner loop is a
+// linear smoother, so it is applied in lockstep to y and to each column of
+// xreg, and the coefficients come from the weighted regression of y's
+// remainder on the columns' remainders. By linearity the components are then
+// those of y - xreg %*% beta.
 //
 // The inner loop runs `inner` iterations, or if tol > 0, at most `inner`
-// iterations, stopping once no component changes by more than tol relative to
-// its range.
+// iterations, stopping once no component (of any series) changes by more than
+// tol relative to its range.
 [[cpp11::register]]
-cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::integers period,
+cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::doubles_matrix<> xreg,
+                              cpp11::integers period,
                               cpp11::integers s_window, cpp11::integers s_degree,
                               cpp11::integers s_jump, cpp11::logicals s_periodic,
                               int t_window, int t_degree, int t_jump,
@@ -383,11 +442,15 @@ cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::integers period,
                               double tol) {
   const int n = y.size();
   const int nseas = period.size();
+  const int p = xreg.ncol();
   if (s_window.size() != nseas || s_degree.size() != nseas ||
       s_jump.size() != nseas || s_periodic.size() != nseas ||
       l_window.size() != nseas || l_degree.size() != nseas ||
       l_jump.size() != nseas) {
     cpp11::stop("All seasonal arguments must have the same length as `period`.");
+  }
+  if (p > 0 && xreg.nrow() != n) {
+    cpp11::stop("`xreg` must have one row for each observation.");
   }
 
   std::vector<season_spec> spec(nseas);
@@ -413,41 +476,84 @@ cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::integers period,
   // so further inner iterations would repeat the first.
   if (nseas == 0) inner = std::min(inner, 1);
 
-  std::vector<double> yv(y.begin(), y.end());
-  components out(n, nseas), prev(converge ? n : 0, nseas);
+  // The series to decompose: y, then each column of xreg
+  std::vector<std::vector<double>> series(1 + p);
+  series[0].assign(y.begin(), y.end());
+  for (int j = 0; j < p; ++j) {
+    series[1 + j].resize(n);
+    for (int i = 0; i < n; ++i) series[1 + j][i] = xreg(i, j);
+  }
+  std::vector<components> comp(1 + p, components(n, nseas));
+  std::vector<components> prev(converge ? 1 + p : 0, components(n, nseas));
+
   std::vector<double> rw(n, 1.), fit(n), abs_res(n), x(n), tmp(n);
+  std::vector<double> E(static_cast<std::size_t>(n) * p), e(n), beta(p, NA_REAL);
   workspace ws(n + 2 * max_np);
   cpp11::writable::integers iterations;
 
   bool use_rw = false;
   for (int o = 0;; ++o) {
-    // Inner loop
+    // Inner loop, applied to each series in lockstep
     int it = 0;
     while (it < inner) {
-      if (converge) prev = out;
-      inner_step(yv.data(), n, spec, nt, t_degree, ntjump, use_rw, rw.data(),
-                 out, x, tmp, ws);
+      if (converge) prev = comp;
+      for (int c = 0; c <= p; ++c) {
+        inner_step(series[c].data(), n, spec, nt, t_degree, ntjump, use_rw,
+                   rw.data(), comp[c], x, tmp, ws);
+      }
       ++it;
       if (converge) {
-        double change = relative_change(prev.trend, out.trend);
-        for (int k = 0; k < nseas; ++k) {
-          change = std::max(change, relative_change(prev.season[k], out.season[k]));
+        double change = 0.;
+        for (int c = 0; c <= p; ++c) {
+          change = std::max(change, relative_change(prev[c].trend, comp[c].trend));
+          for (int k = 0; k < nseas; ++k) {
+            change = std::max(change, relative_change(prev[c].season[k], comp[c].season[k]));
+          }
         }
         if (change <= tol) break;
       }
     }
     iterations.push_back(it);
 
+    // Regression on the remainders, and the fitted values
+    for (int i = 0; i < n; ++i) {
+      fit[i] = comp[0].trend[i];
+      for (int k = 0; k < nseas; ++k) fit[i] += comp[0].season[k][i];
+    }
+    if (p > 0) {
+      for (int i = 0; i < n; ++i) e[i] = series[0][i] - fit[i];
+      for (int j = 0; j < p; ++j) {
+        const components& cx = comp[1 + j];
+        for (int i = 0; i < n; ++i) {
+          double f = cx.trend[i];
+          for (int k = 0; k < nseas; ++k) f += cx.season[k][i];
+          E[static_cast<std::size_t>(j) * n + i] = series[1 + j][i] - f;
+        }
+      }
+      beta = wls(E, e, rw, n, p);
+      for (int j = 0; j < p; ++j) {
+        if (ISNAN(beta[j])) continue;
+        for (int i = 0; i < n; ++i) fit[i] += beta[j] * E[static_cast<std::size_t>(j) * n + i];
+      }
+    }
+
     if (o >= outer) break;
     // Outer loop: update robustness weights
-    for (int i = 0; i < n; ++i) {
-      fit[i] = out.trend[i];
-      for (int k = 0; k < nseas; ++k) fit[i] += out.season[k][i];
-    }
-    stlrwt(yv.data(), n, fit.data(), rw.data(), abs_res);
+    stlrwt(series[0].data(), n, fit.data(), rw.data(), abs_res);
     use_rw = true;
   }
   if (outer <= 0) std::fill(rw.begin(), rw.end(), 1.);
+
+  // Components of y - xreg %*% beta
+  components& out = comp[0];
+  for (int j = 0; j < p; ++j) {
+    if (ISNAN(beta[j])) continue;
+    const components& cx = comp[1 + j];
+    for (int i = 0; i < n; ++i) {
+      out.trend[i] -= beta[j] * cx.trend[i];
+      for (int k = 0; k < nseas; ++k) out.season[k][i] -= beta[j] * cx.season[k][i];
+    }
+  }
 
   cpp11::writable::list seasonal(nseas);
   for (int k = 0; k < nseas; ++k) {
@@ -457,6 +563,7 @@ cpp11::writable::list stl_cpp(cpp11::doubles y, cpp11::integers period,
   return cpp11::writable::list({
     "seasonal"_nm = seasonal,
     "trend"_nm = cpp11::writable::doubles(out.trend.begin(), out.trend.end()),
+    "coefficients"_nm = cpp11::writable::doubles(beta.begin(), beta.end()),
     "weights"_nm = cpp11::writable::doubles(rw.begin(), rw.end()),
     "iterations"_nm = iterations
   });

@@ -9,6 +9,8 @@
 #     (repeated stats::stl() calls, see bench/legacy-stl.R)
 #   * no seasonality: stl_engine() against stats::supsmu(), previously used
 #     for non-seasonal STL()
+#   * regressors: the cost of estimating regression terms, which decomposes
+#     each regressor alongside the series
 
 # devtools::load_all() compiles without optimisation (-O0), so benchmark an
 # installed copy of the package instead.
@@ -73,5 +75,17 @@ none <- do.call(rbind, lapply(c(100, 1000, 10000), function(n){
   summarise_bench("none", n, FALSE, res)
 }))
 
-results <- rbind(single, multi, none)
+# Regressors ------------------------------------------------------------------
+xreg <- do.call(rbind, lapply(c(1200, 12000), function(n){
+  y <- make_series(n, 12)
+  X <- matrix(rnorm(n * 3), n, 3)
+  res <- bench::mark(
+    feasts = stl_engine(y, list(list(period = 12, window = 11))),
+    feasts_xreg3 = stl_engine(y, list(list(period = 12, window = 11)), xreg = X),
+    check = FALSE, min_iterations = 20
+  )
+  summarise_bench("xreg", n, FALSE, res)
+}))
+
+results <- rbind(single, multi, none, xreg)
 print(results, row.names = FALSE)

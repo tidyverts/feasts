@@ -121,13 +121,16 @@ test_that("R reference implementation is equivalent to stats::stl()", {
 })
 
 expect_stl_equal_ref <- function(y, seasons = list(), ..., inner = 2, outer = 0,
-                                 tol = NULL){
-  fit <- stl_engine(y, seasons, ..., inner = inner, outer = outer, tol = tol)
-  ref <- ref_stl_from_engine(y, fit, seasons, inner, outer, tol = tol %||% 0)
+                                 tol = NULL, xreg = NULL){
+  fit <- stl_engine(y, seasons, ..., xreg = xreg, inner = inner, outer = outer, tol = tol)
+  xreg <- xreg %||% matrix(0, length(y), 0)
+  ref <- ref_stl_from_engine(y, fit, seasons, inner, outer, tol = tol %||% 0, xreg = xreg)
   expect_equal(fit$trend, ref$trend, tolerance = 1e-10)
   expect_equal(unname(fit$seasonal), ref$seasonal, tolerance = 1e-10)
   expect_equal(fit$weights, ref$weights, tolerance = 1e-10)
-  expect_equal(fit$trend + Reduce(`+`, fit$seasonal, numeric(length(y))) + fit$remainder, y)
+  expect_equal(unname(fit$coefficients), ref$coefficients, tolerance = 1e-10)
+  expect_equal(fit$trend + Reduce(`+`, fit$seasonal, numeric(length(y))) +
+                 rowSums(fit$xreg) + fit$remainder, y)
   invisible(fit)
 }
 
@@ -166,6 +169,69 @@ test_that("Multiple seasonal STL matches the reference implementation", {
   expect_stl_equal_ref(y, list(list(period = 5, window = 11), list(period = 12, window = 15),
                                list(period = 6, window = 7)),
                        inner = 100, tol = 1e-4, robust = TRUE, outer = 2)
+})
+
+test_that("STL with regressors matches the reference implementation", {
+  set.seed(12)
+  t <- seq_len(150)
+  X <- cbind(a = rnorm(150), b = t %% 17 == 0, c = cumsum(rnorm(150)))
+  y <- sin(2 * pi * t / 4) + 2 * cos(2 * pi * t / 12) + t / 50 +
+    drop(X %*% c(1, -2, 0.5)) + rnorm(150, sd = 0.3)
+  expect_stl_equal_ref(y, list(list(period = 12, window = 11)), xreg = X)
+  expect_stl_equal_ref(y, list(list(period = 12, window = 11)), xreg = X,
+                       robust = TRUE, inner = 1, outer = 4)
+  expect_stl_equal_ref(y, xreg = X)
+  expect_stl_equal_ref(y, list(list(period = 4, window = 11), list(period = 12, window = 15)),
+                       xreg = X, inner = 100, tol = 1e-5)
+})
+
+test_that("STL regression is the double residual (Speckman) estimator", {
+  set.seed(13)
+  n <- 72
+  seasons <- list(list(period = 6, window = 7))
+  x <- cbind(x1 = rnorm(n), x2 = seq_len(n) %% 5 == 0)
+  y <- cumsum(rnorm(n)) + rep(1:6, length.out = n) + drop(x %*% c(2, 3))
+  # STL is a linear smoother: its matrix applied to the identity
+  smooth <- function(v){
+    f <- stl_engine(v, seasons, trend = list(window = 13))
+    f$trend + f$seasonal[[1]]
+  }
+  S <- vapply(seq_len(n), function(i) smooth(replace(numeric(n), i, 1)), numeric(n))
+  expect_equal(S %*% y, matrix(smooth(y)), tolerance = 1e-10)
+  R <- diag(n) - S
+  beta <- solve(crossprod(R %*% x), crossprod(R %*% x, R %*% y))
+
+  fit <- stl_engine(y, seasons, trend = list(window = 13), xreg = x)
+  expect_equal(unname(fit$coefficients), unname(drop(beta)), tolerance = 1e-10)
+  # The components are those of the series without the regressors' effects
+  fit0 <- stl_engine(y - drop(x %*% beta), seasons, trend = list(window = 13))
+  expect_equal(fit$trend, fit0$trend, tolerance = 1e-10)
+  expect_equal(fit$seasonal, fit0$seasonal, tolerance = 1e-10)
+  expect_equal(unname(fit$xreg), unname(sweep(x, 2, drop(beta), `*`)), tolerance = 1e-10)
+})
+
+test_that("STL regression recovers coefficients and handles aliasing", {
+  set.seed(14)
+  n <- 240
+  t <- seq_len(n)
+  trend <- 10 + 0.05 * t + 3 * sin(t / 40)
+  x <- 0.5 * trend + rnorm(n)  # confounded with the trend
+  d <- as.numeric(t %% 37 == 0)
+  y <- trend + 2 * sin(2 * pi * t / 12) + 1.5 * x - 4 * d + rnorm(n, sd = 0.3)
+  seasons <- list(list(period = 12, window = 11))
+  fit <- stl_engine(y, seasons, xreg = cbind(x = x, d = d))
+  expect_equal(unname(fit$coefficients), c(1.5, -4), tolerance = 0.05)
+
+  # Robust to outliers
+  y[100] <- y[100] + 30
+  fit <- stl_engine(y, seasons, xreg = cbind(x = x, d = d), robust = TRUE)
+  expect_equal(unname(fit$coefficients), c(1.5, -4), tolerance = 0.1)
+  expect_equal(fit$weights[100], 0)
+
+  # Linearly dependent regressors are aliased
+  fit <- stl_engine(y, seasons, xreg = cbind(x = x, d = d, x2 = 2 * x))
+  expect_true(is.na(fit$coefficients[["x2"]]))
+  expect_equal(fit$xreg[, "x2"], numeric(n))
 })
 
 test_that("Multiple seasonal components are separated and converge", {
@@ -217,6 +283,8 @@ test_that("STL engine validates inputs", {
   expect_error(stl_engine(rnorm(50), trend = list(degree = 2)), "degree")
   expect_error(stl_engine(rnorm(50), list(list(period = 4, window = 7),
                                           list(period = 4.5, window = 7))), "different period")
+  expect_error(stl_engine(rnorm(50), xreg = c(1, NA, rep(1, 48))), "missing values")
+  expect_error(stl_engine(rnorm(50), xreg = rnorm(10)), "one row")
   expect_error(stl_engine(rnorm(50), inner = 0), "at least 1")
 })
 
@@ -332,6 +400,42 @@ test_that("Multiple seasonality STL", {
   dcmp2 <- dt %>% model(STL(y ~ season(7) + season(4))) %>% components()
   expect_equal(dcmp2$season_4, dcmp$season_4)
   expect_equal(dcmp2$trend, dcmp$trend)
+})
+
+test_that("STL with regressors", {
+  tsbl <- as_tsibble(USAccDeaths)
+  tsbl$step <- seq_len(nrow(tsbl)) >= 30
+  tsbl$x <- rnorm(nrow(tsbl))
+  mdl <- tsbl %>% model(STL(value ~ season(window = 11) + step + xreg(x)))
+  dcmp <- components(mdl)
+
+  fit <- stl_engine(tsbl$value, list(list(period = 12, window = 11)),
+                    xreg = cbind(stepTRUE = tsbl$step, x = tsbl$x))
+  expect_equal(dcmp$xreg_stepTRUE, fit$xreg[, "stepTRUE"])
+  expect_equal(dcmp$xreg_x, fit$xreg[, "x"])
+  expect_equal(dcmp$trend, fit$trend)
+  expect_equal(dcmp$value, dcmp$trend + dcmp$season_year + dcmp$xreg_stepTRUE +
+                 dcmp$xreg_x + dcmp$remainder)
+  expect_equal(dcmp$season_adjust, dcmp$value - dcmp$season_year)
+  coefs <- fabletools::tidy(mdl)
+  expect_setequal(coefs$term, c("stepTRUE", "x"))
+  expect_equal(coefs$estimate[match(names(fit$coefficients), coefs$term)],
+               unname(fit$coefficients))
+
+  # The aliases reconstruct the response
+  expect_equal(
+    rlang::eval_tidy(attr(dcmp, "aliases")$value, dcmp),
+    dcmp$value
+  )
+  expect_equal(
+    rlang::eval_tidy(attr(dcmp, "aliases")$season_adjust, dcmp),
+    dcmp$season_adjust
+  )
+
+  # An explicit intercept is dropped, as the trend gives the level
+  dcmp1 <- tsbl %>% model(STL(value ~ season(window = 11) + 1 + x)) %>% components()
+  expect_equal(dcmp1$xreg_x, components(tsbl %>% model(STL(value ~ season(window = 11) + x)))$xreg_x)
+  expect_equal(nrow(fabletools::tidy(tsbl %>% model(STL(value)))), 0)
 })
 
 test_that("Periodic STL decomposition with non-integer period (#155)", {

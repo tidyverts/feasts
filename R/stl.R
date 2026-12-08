@@ -43,11 +43,14 @@ specials_stl <- fabletools::new_specials(
       set_names(args, paste0("l.", names(args)))
     }
   },
+  # Regressors are coded with an intercept (e.g. treatment contrasts for
+  # factors), which is then dropped as the trend gives the level of the series
+  xreg = fabletools::special_xreg(),
 
   .required_specials = c("trend", "season", "lowpass")
 )
 
-estimate_stl <- function(y, trend.args, season.args, lowpass.args,
+estimate_stl <- function(y, trend.args, season.args, lowpass.args, xreg = NULL,
                          iterations = NULL, robust = FALSE,
                          inner = NULL, outer = NULL, tol = NULL, ...){
   # stats::stl() style arguments (e.g. `t.window`) give defaults for the specials
@@ -80,19 +83,22 @@ estimate_stl <- function(y, trend.args, season.args, lowpass.args,
     y, seasons = season.args,
     trend = component_args(trend.args, "t."),
     lowpass = component_args(lowpass.args, "l."),
-    robust = robust, inner = inner, outer = outer, tol = tol
+    xreg = xreg, robust = robust, inner = inner, outer = outer, tol = tol
   )
 
   seas <- fit$seasonal
+  effects <- as.list(as.data.frame(fit$xreg))
+  names(effects) <- sprintf("xreg_%s", names(effects))
   windows <- fit$windows
   season_windows <- set_names(windows$seasonal, sprintf("%s_window", names(seas)))
   lowpass_window <- if (length(seas) > 0) as.double(windows$lowpass[[length(seas)]]) else NA_real_
-  deseas <- fit$trend + fit$remainder
+  deseas <- y - Reduce(`+`, seas, 0)
   structure(
-    list2(trend = fit$trend, !!!seas, remainder = fit$remainder,
+    list2(trend = fit$trend, !!!seas, !!!effects, remainder = fit$remainder,
           season_adjust = deseas),
     windows = c(trend_window = as.double(windows$trend), season_windows,
                 lowpass_window = lowpass_window),
+    coefficients = fit$coefficients,
     iterations = fit$iterations
   )
 }
@@ -106,8 +112,12 @@ train_stl <- function(.data, formula, specials, iterations = NULL, ...){
   season.args <- unlist(specials$season, recursive = FALSE)
   season.args <- Filter(function(x) x[["period"]] > 1, season.args)
   lowpass.args <- specials$lowpass[[1]]
+  # The trend gives the level of the series, so an intercept is not estimable
+  xreg <- lapply(specials$xreg, function(x) x[, colnames(x) != "(Intercept)", drop = FALSE])
+  xreg <- do.call(cbind, xreg)
+  if (NCOL(xreg) == 0) xreg <- NULL
 
-  dcmp <- estimate_stl(y, trend.args, season.args, lowpass.args,
+  dcmp <- estimate_stl(y, trend.args, season.args, lowpass.args, xreg = xreg,
                        iterations = iterations, ...)
   decomposition <- .data %>%
     mutate(!!!dcmp)
@@ -118,11 +128,12 @@ train_stl <- function(.data, formula, specials, iterations = NULL, ...){
     x[c("period", "base")]
   })
   names(seasonalities) <- seas_cols
+  xreg_cols <- if (!is.null(xreg)) sprintf("xreg_%s", colnames(xreg))
 
   add_terms <- function(x) reduce(syms(x), function(x, y) call2("+", x, y))
   aliases <- list2(
-    !!measured_vars(.data) := add_terms(c("trend", seas_cols, "remainder")),
-    season_adjust = add_terms(c("trend", "remainder"))
+    !!measured_vars(.data) := add_terms(c("trend", seas_cols, xreg_cols, "remainder")),
+    season_adjust = add_terms(c("trend", xreg_cols, "remainder"))
   )
 
   structure(
@@ -130,6 +141,7 @@ train_stl <- function(.data, formula, specials, iterations = NULL, ...){
          response = measured_vars(.data), method = "STL",
          seasons = seasonalities, aliases = aliases,
          windows = attr(dcmp, "windows"),
+         coefficients = attr(dcmp, "coefficients"),
          iterations = attr(dcmp, "iterations")
     ),
     class = "stl_decomposition"
@@ -173,6 +185,34 @@ components.stl_decomposition <- function(object, ...){
 #' @export
 glance.stl_decomposition <- function(x, ...){
   tibble(!!!x[["windows"]])
+}
+
+#' Tidy the regression terms of an STL decomposition
+#'
+#' Returns the estimated coefficients of the regressors included in an STL
+#' decomposition.
+#'
+#' @param x An STL decomposition model.
+#' @param ... Unused.
+#'
+#' @return A [`tibble::tibble()`] with columns `term` and `estimate`, and one
+#' row for each regressor. Coefficients of regressors that are linearly
+#' dependent on others (after removing their trend and seasonal components)
+#' are `NA`.
+#'
+#' @examples
+#' us_deaths <- as_tsibble(USAccDeaths)
+#' us_deaths$step <- seq_len(nrow(us_deaths)) >= 30
+#' us_deaths %>%
+#'   model(STL(value ~ season(window = "periodic") + step)) %>%
+#'   fabletools::tidy()
+#'
+#' @importFrom fabletools tidy
+#'
+#' @export
+tidy.stl_decomposition <- function(x, ...){
+  coef <- x[["coefficients"]] %||% double()
+  tibble(term = names(coef) %||% character(), estimate = unname(coef))
 }
 
 #' @export
@@ -251,8 +291,8 @@ model_sum.stl_decomposition <- function(x){
 
 #' Multiple seasonal decomposition by Loess
 #'
-#' Decompose a time series into trend, any number of seasonal components, and
-#' remainder using STL (Cleveland et al., 1990).
+#' Decompose a time series into trend, any number of seasonal components, the
+#' effects of any regressors, and remainder using STL (Cleveland et al., 1990).
 #'
 #' Each iteration of STL's inner loop estimates every seasonal component in
 #' turn (in order of increasing period) from the series with the trend and all
@@ -271,6 +311,18 @@ model_sum.stl_decomposition <- function(x){
 #' the two periods) are removed from the longer period's seasonal component.
 #' This makes the decomposition unique: a pattern that repeats in every cycle
 #' of a shorter period belongs to that period's seasonal component.
+#'
+#' Regressors (given with `xreg()`, or as terms outside of the specials) are
+#' estimated jointly with the trend and seasonal components by double residual
+#' regression (Speckman, 1988). With the robustness weights fixed, STL is a
+#' linear smoother, so it decomposes both the series and each regressor, and
+#' the coefficients are estimated by (robustness weighted) regression of the
+#' series' remainder on the regressors' remainders. The trend and seasonal
+#' components are those of the series with the regressors' effects removed,
+#' and each regressor's effect is a component of the decomposition, which is
+#' kept in the seasonally adjusted series. An intercept is not estimated, as
+#' the trend represents the level of the series. The coefficients are given by
+#' [`tidy()`][tidy.stl_decomposition].
 #'
 #' The decomposition differs from [stats::stl()] in two respects. Periodic
 #' (fixed) seasonality is estimated within each iteration as the average of
@@ -337,18 +389,33 @@ model_sum.stl_decomposition <- function(x){
 #' }
 #' }
 #'
+#' \subsection{xreg}{
+#' The `xreg` special is used to include regressors, whose effects are
+#' estimated jointly with the trend and seasonal components. Terms outside of
+#' the other specials are also treated as regressors.
+#' \preformatted{
+#' xreg(...)
+#' }
+#'
+#' \tabular{ll}{
+#'   `...` \tab Bare expressions for the regressors, as for [stats::model.matrix()]. The effect of each column of the model matrix is the component `xreg_<column>`. \cr
+#' }
+#' }
+#'
 #' @references
 #' R. B. Cleveland, W. S. Cleveland, J.E. McRae, and I. Terpenning (1990) STL: A Seasonal-Trend Decomposition Procedure Based on Loess. Journal of Official Statistics, 6, 3–73.
+#'
+#' P. Speckman (1988) Kernel smoothing in partial linear models. Journal of the Royal Statistical Society, Series B, 50(3), 413–436.
 #'
 #' @examples
 #' as_tsibble(USAccDeaths) %>%
 #'   model(STL(value ~ trend(window = 10))) %>%
 #'   components()
 #'
-#' # Multiple seasonality
+#' # Multiple seasonality, with the effect of temperature
 #' elec <- tsibbledata::vic_elec[1:(48*7*8),]
 #' elec %>%
-#'   model(STL(Demand ~ season(period = "day") + season(period = "week"))) %>%
+#'   model(STL(Demand ~ season(period = "day") + season(period = "week") + Temperature)) %>%
 #'   components()
 #'
 #' @importFrom stats ts stl

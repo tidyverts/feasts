@@ -27,8 +27,8 @@ A \code{\link[fabletools:dable]{fabletools::dable()}} containing the decomposed 
 and remainder from the STL decomposition.
 }
 \description{
-Decompose a time series into trend, any number of seasonal components, and
-remainder using STL (Cleveland et al., 1990).
+Decompose a time series into trend, any number of seasonal components, the
+effects of any regressors, and remainder using STL (Cleveland et al., 1990).
 }
 \details{
 Each iteration of STL's inner loop estimates every seasonal component in
@@ -48,6 +48,18 @@ shared patterns (those with period equal to the greatest common divisor of
 the two periods) are removed from the longer period's seasonal component.
 This makes the decomposition unique: a pattern that repeats in every cycle
 of a shorter period belongs to that period's seasonal component.
+
+Regressors (given with \code{xreg()}, or as terms outside of the specials) are
+estimated jointly with the trend and seasonal components by double residual
+regression (Speckman, 1988). With the robustness weights fixed, STL is a
+linear smoother, so it decomposes both the series and each regressor, and
+the coefficients are estimated by (robustness weighted) regression of the
+series' remainder on the regressors' remainders. The trend and seasonal
+components are those of the series with the regressors' effects removed,
+and each regressor's effect is a component of the decomposition, which is
+kept in the seasonally adjusted series. An intercept is not estimated, as
+the trend represents the level of the series. The coefficients are given by
+\code{\link[=tidy.stl_decomposition]{tidy()}}.
 
 The decomposition differs from \code{\link[stats:stl]{stats::stl()}} in two respects. Periodic
 (fixed) seasonality is estimated within each iteration as the average of
@@ -97,6 +109,19 @@ lowpass(window, degree, jump)
 \code{jump}   \tab Integers at least one to increase speed of the respective smoother. Linear interpolation happens between every \code{jump}th value.
 }
 }
+
+\subsection{xreg}{
+The \code{xreg} special is used to include regressors, whose effects are
+estimated jointly with the trend and seasonal components. Terms outside of
+the other specials are also treated as regressors.
+\preformatted{
+xreg(...)
+}
+
+\tabular{ll}{
+\code{...} \tab Bare expressions for the regressors, as for \code{\link[stats:model.matrix]{stats::model.matrix()}}. The effect of each column of the model matrix is the component \verb{xreg_<column>}. \cr
+}
+}
 }
 
 \examples{
@@ -104,13 +129,15 @@ as_tsibble(USAccDeaths) \%>\%
   model(STL(value ~ trend(window = 10))) \%>\%
   components()
 
-# Multiple seasonality
+# Multiple seasonality, with the effect of temperature
 elec <- tsibbledata::vic_elec[1:(48*7*8),]
 elec \%>\%
-  model(STL(Demand ~ season(period = "day") + season(period = "week"))) \%>\%
+  model(STL(Demand ~ season(period = "day") + season(period = "week") + Temperature)) \%>\%
   components()
 
 }
 \references{
 R. B. Cleveland, W. S. Cleveland, J.E. McRae, and I. Terpenning (1990) STL: A Seasonal-Trend Decomposition Procedure Based on Loess. Journal of Official Statistics, 6, 3–73.
+
+P. Speckman (1988) Kernel smoothing in partial linear models. Journal of the Royal Statistical Society, Series B, 50(3), 413–436.
 }

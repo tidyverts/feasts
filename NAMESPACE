@@ -14,6 +14,7 @@ S3method(model_sum,stl_decomposition)
 S3method(outliers,feasts_x13arimaseats)
 S3method(report,feasts_x13arimaseats)
 S3method(residuals,stl_decomposition)
+S3method(tidy,stl_decomposition)
 export("%>%")
 export(ACF)
 export(CCF)
@@ -80,7 +81,8 @@ importFrom(fabletools,
   new_model_class,
   new_model_definition,
   outliers,
-  report
+  report,
+  tidy
 )
 importFrom(ggplot2,
   autolayer,
