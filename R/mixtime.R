@@ -57,8 +57,10 @@ as_mixtime_index <- function(x) {
 # no temporal meaning beyond the position in the cycle (from 0).
 seasonal_position <- function(obs, period, name, .index = NULL) {
   # Only the observations' times are converted, as converting the whole index
-  # is slow
-  .index <- if (!is.null(.index)) as_mixtime_index(.index[obs])
+  # is slow, and not at all if `name` can't be a time unit (e.g. "12"), as
+  # converting even one time is slow
+  could_be_unit <- !is.null(name) && grepl("^[[:alpha:]]", name)
+  .index <- if (!is.null(.index) && could_be_unit) as_mixtime_index(.index[obs])
   if (!is.null(.index)) {
     cycle <- time_unit_named(.index, name)
     if (!is.null(cycle)) {
