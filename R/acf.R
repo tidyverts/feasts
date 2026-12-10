@@ -282,7 +282,10 @@ cf_prepare <- function(values, na.action){
   if(!all(map_lgl(values, is.numeric))) {
     abort("The variables used to compute correlation functions must be numeric.")
   }
-  x <- na.action(stats::as.ts(do.call(cbind, values)))
+  # A single variable stays a vector, as `na.contiguous()` on a matrix checks
+  # each row with `apply()`, which is slow for long series.
+  x <- if(length(values) == 1) values[[1]] else do.call(cbind, values)
+  x <- na.action(stats::as.ts(x))
   matrix(as.numeric(x), ncol = length(values))
 }
 
