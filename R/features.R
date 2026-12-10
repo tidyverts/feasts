@@ -52,7 +52,13 @@ stat_arch_lm <- function(x, lags = 12, demean = TRUE)
 #' @export
 feat_stl <- function(x, .period, s.window = 11, .index = NULL, ...){
   dots <- dots_list(...)
-  dots <- dots[names(dots) %in% names(formals(stats::stl))]
+  # Keep only the arguments estimate_stl() accepts, as features() passes the
+  # same arguments to every feature
+  stl_args <- c(
+    paste0(rep(c("s.", "t.", "l."), each = 3), c("window", "degree", "jump")),
+    "iterations", "robust", "inner", "outer", "tol"
+  )
+  dots <- dots[names(dots) %in% setdiff(stl_args, "s.window")]
   season.args <- if (length(x) <= .period * 2) {
     list()
   } else {
@@ -117,7 +123,7 @@ feat_stl <- function(x, .period, s.window = 11, .index = NULL, ...){
 
   # Only the first 10 lags are used (acf() takes time proportional to lag.max)
   acf_resid <- stats::acf(remainder, lag.max = 10L,
-                     plot = FALSE, na.action = stats::na.pass ,...)$acf
+                     plot = FALSE, na.action = stats::na.pass)$acf
 
   feature_result(c(
     list(trend_strength = trend_strength), as.list(seasonal_strength),

@@ -147,6 +147,12 @@ test_that("features use mixtime times for a mixtime index", {
   ))
 })
 
+test_that("feat_stl() ignores arguments for other features", {
+  x <- as.numeric(USAccDeaths)
+  expect_identical(feat_stl(x, 12, na.action = na.omit, lags = 2), feat_stl(x, 12))
+  expect_false(identical(feat_stl(x, 12, robust = TRUE), feat_stl(x, 12)))
+})
+
 test_that("shift_level_max is signed", {
   up <- c(rep(0, 50), rep(10, 50))
   down <- c(rep(0, 50), rep(-10, 50))
