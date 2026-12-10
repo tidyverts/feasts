@@ -22,13 +22,22 @@ the times and durations returned by feasts.
     `trend()` options are respected (#146). This also changes `feat_stl()`
     for non-seasonal series. The default trend window is a tenth of the
     series length.
-  * Multiple seasonal components are now estimated jointly by backfitting
-    within STL's inner loop, which iterates until the components converge,
-    rather than by repeatedly calling `stats::stl()`. Any fixed pattern that
-    a longer seasonal period shares with a shorter one (e.g. a daily pattern
-    within a weekly period) now belongs to the shorter period's component, so
-    the decomposition is unique. `iterations` now sets the number of inner
-    loop iterations.
+  * Multiple seasonal components are now estimated jointly with the trend by
+    backfitting within STL's inner loop, rather than by repeatedly calling
+    `stats::stl()` as in MSTL (Bandara, Hyndman and Bergmeir, 2025). By
+    default this takes at most 3 inner iterations (1 per robustness iteration
+    for `robust = TRUE`), as in simulations of the data generating processes
+    of that paper this was as accurate as iterating to convergence where the
+    components are well identified (about 5-7% lower error than MSTL with
+    deterministic seasonality, and 20-40% lower with outliers), and much more
+    accurate where they are not, such as yearly seasonality observed for a few
+    years (iterating to convergence was 7-11% worse than MSTL and much
+    slower). Any fixed pattern that a longer seasonal period shares with a
+    shorter one (e.g. a daily pattern within a weekly period) belongs to the
+    shorter period's component, so the decomposition is unique. `iterations`
+    now sets the number of inner loop iterations, and `tol` iterates until the
+    components converge. The differences from MSTL are documented in
+    `?STL`, and the simulations are in `bench/stl-multiple-seasonality.R`.
   * Periodic seasonality is estimated within the decomposition, so the
     seasonal component is exactly periodic and consistent with the trend.
   * Robust decompositions use an exact median for the robustness weights,

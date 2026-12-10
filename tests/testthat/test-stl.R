@@ -312,6 +312,36 @@ test_that("STL regression recovers coefficients and handles aliasing", {
   expect_equal(fit$xreg[, "x2"], numeric(n))
 })
 
+test_that("Multiple seasonal STL is close to MSTL's sweeps of stats::stl()", {
+  set.seed(21)
+  n <- 24 * 7 * 6
+  t <- seq_len(n)
+  y <- 2 * sin(2 * pi * t / 24) + cos(2 * pi * t / 168) + t / 500 + rnorm(n, sd = 0.3)
+  # MSTL, as in forecast::mstl(): two sweeps over the periods in increasing
+  # order, each seasonal component estimated by stl() of the series with the
+  # other components removed
+  periods <- c(24, 168)
+  windows <- c(11, 15)
+  seas <- list(0, 0)
+  deseas <- y
+  for (sweep in 1:2) for (i in 1:2) {
+    deseas <- deseas + seas[[i]]
+    fit <- stats::stl(ts(deseas, frequency = periods[i]), windows[i])
+    seas[[i]] <- as.numeric(fit$time.series[, "seasonal"])
+    deseas <- deseas - seas[[i]]
+  }
+  trend <- as.numeric(fit$time.series[, "trend"])
+
+  joint <- stl_engine(y, Map(function(p, w) list(period = p, window = w), periods, windows))
+  # The components are well identified, so the decompositions are close, but
+  # not equal as the components are estimated jointly with the trend
+  tol <- 0.05 * sd(y)
+  expect_lt(max(abs(joint$trend - trend)), tol)
+  expect_lt(max(abs(joint$seasonal[[1]] - seas[[1]])), tol)
+  expect_lt(max(abs(joint$seasonal[[2]] - seas[[2]])), tol)
+  expect_gt(max(abs(joint$trend - trend)), 0)
+})
+
 test_that("Multiple seasonal components are separated and converge", {
   set.seed(15)
   n <- 12 * 4 * 6
@@ -326,12 +356,21 @@ test_that("Multiple seasonal components are separated and converge", {
   long <- fit$seasonal[[2]]
   expect_equal(ave(long, (t - 1) %% 4) - mean(long), numeric(n), tolerance = 1e-8)
 
-  # Iterates to convergence by default
+  # By default at most 3 iterations (fewer if the components stop changing),
+  # which is close to convergence when the components are well identified
   default <- stl_engine(y, seasons)
-  expect_gt(default$iterations, 2)
+  expect_lte(default$iterations, 3L)
   expect_equal(default$seasonal, fit$seasonal, tolerance = 1e-2)
-  # but a fixed number of iterations can be given
+  # a tolerance without a number of iterations iterates until converged
+  tol <- stl_engine(y, seasons, tol = 1e-8)
+  expect_gt(tol$iterations, 3L)
+  expect_lt(tol$iterations, 100L)
+  # and a fixed number of iterations can be given
   expect_equal(stl_engine(y, seasons, inner = 2)$iterations, 2L)
+  expect_equal(stl_engine(y, seasons, inner = 5, tol = 0)$iterations, 5L)
+  # Robust decompositions use one inner iteration per outer iteration, as
+  # stats::stl() does
+  expect_equal(stl_engine(y, seasons, robust = TRUE)$iterations, rep(1L, 16))
 
   # Without seasons, one inner iteration suffices
   expect_equal(stl_engine(y, inner = 5)$iterations, 1L)

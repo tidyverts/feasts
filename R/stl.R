@@ -351,8 +351,20 @@ model_sum.stl_decomposition <- function(x){
 #' estimated with loess. Robustness iterations reweight observations based on
 #' the remainder of the full decomposition.
 #'
-#' With multiple seasonal components, the inner loop iterates until the
-#' components converge (backfitting), rather than STL's fixed two iterations.
+#' With multiple seasonal components, the seasonal components and trend are
+#' estimated jointly by backfitting, which takes at most three inner loop
+#' iterations by default (or one per robustness iteration if `robust = TRUE`),
+#' rather than STL's two. More iterations are not necessarily better. A
+#' seasonal component with a long period, such as yearly seasonality observed
+#' for only a few years, can be closely approximated by the trend and the other
+#' seasonal components, so it is poorly determined by the data, and iterating
+#' to convergence moves it along directions the data cannot identify. This is
+#' slow and gives worse estimates, as it does for any backfitted model, so
+#' stopping early acts as a regularisation. Where the components are well
+#' identified, three iterations are as accurate as iterating to convergence
+#' (see *Differences from MSTL*). Use `iterations` or `tol` to iterate
+#' further.
+#'
 #' A longer seasonal period can represent any fixed pattern that it shares
 #' with a shorter one (a weekly pattern can contain a daily pattern), so just
 #' as the low-pass filter removes the trend from each seasonal component, these
@@ -392,17 +404,79 @@ model_sum.stl_decomposition <- function(x){
 #' the decomposition. The median absolute remainder used for the robustness
 #' weights is computed exactly, which [stats::stl()] occasionally fails to do.
 #'
+#' @section Differences from MSTL:
+#' With multiple seasonal components, this is not the MSTL algorithm of
+#' Bandara, Hyndman and Bergmeir (2025), as implemented by `forecast::mstl()`
+#' (and by earlier versions of this function). MSTL fits [stats::stl()] to each
+#' seasonal period in turn, in order of increasing period, for a fixed number
+#' of sweeps (2 by default), adding back each seasonal component before it is
+#' re-estimated. This function instead:
+#'
+#' \itemize{
+#'   \item estimates the trend and every seasonal component within each
+#'   iteration of one STL inner loop, rather than separately in each call to
+#'   [stats::stl()]. MSTL's trend is that of the last call, which uses a trend
+#'   window and low-pass filter chosen for the last period alone, while each
+#'   seasonal component was estimated against a trend with a different
+#'   window. Here every component is estimated from the series with the trend
+#'   and all other components removed, using one trend window (by default that
+#'   of the longest period);
+#'   \item takes at most three inner iterations by default, stopping earlier
+#'   if no component changes by more than `tol`. Where the components are well
+#'   identified (such as seasonality with short periods) this is the converged
+#'   decomposition, which MSTL's two sweeps are not;
+#'   \item removes from each seasonal component any fixed pattern it shares
+#'   with a shorter period (see Details), rather than relying on the order of
+#'   estimation alone to prevent a longer period from absorbing a shorter one;
+#'   \item estimates the robustness weights once from the residuals of the
+#'   whole decomposition, rather than separately in each call to
+#'   [stats::stl()]. With `robust = TRUE` it takes one inner iteration per
+#'   robustness iteration, as [stats::stl()] does;
+#'   \item does not interpolate missing values or transform the series
+#'   (MSTL's `na.interp()` and Box-Cox transformation), so missing values give
+#'   an error, and a transformation is applied in the model formula, as in
+#'   `STL(log(y))`;
+#'   \item estimates the trend of a series without seasonality with loess
+#'   (with a window of a tenth of the series) instead of `stats::supsmu()`.
+#' }
+#'
+#' MSTL's default seasonal windows (11 for the shortest period, then 15, 19,
+#' ...) and its omission of periods without more than two cycles of data
+#' are unchanged.
+#'
+#' The choice of iterations was assessed by simulation, using the data
+#' generating processes of Bandara et al. (2025): daily series with weekly and
+#' yearly seasonality, and hourly series with daily and weekly (and in one
+#' study also yearly) seasonality, with deterministic or stochastic
+#' seasonality and a quadratic or stochastic trend. Compared with MSTL, the
+#' root mean square error of the estimated trend and seasonal components from
+#' the true ones was:
+#'
+#' \itemize{
+#'   \item 5-7% lower overall with deterministic (periodic) seasonality,
+#'   including about 15% lower for the trend;
+#'   \item within 1% with stochastic seasonality, where iterating to
+#'   convergence was instead 7-11% worse than MSTL (and much slower);
+#'   \item 20-40% lower for robust decompositions of series with outliers.
+#' }
+#'
+#' Decompositions therefore agree closely with MSTL for seasonal components
+#' that are well identified, but can differ in the trend and the longest
+#' seasonal periods. The simulations are in
+#' `bench/stl-multiple-seasonality.R`.
+#'
 #' @inheritParams classical_decomposition
 #' @param iterations Number of inner loop iterations, in which the seasonal
 #' components and trend are each re-estimated. Defaults to 2, or 1 if `robust
 #' = TRUE` (as in [stats::stl()]). With multiple seasonal components the
-#' default is instead to iterate until the components converge (at most 100
-#' iterations).
+#' default is instead at most 3 (or 1 if `robust = TRUE`), stopping earlier if
+#' the components stop changing (see `tol`).
 #' @param ... Other arguments for the decomposition: `robust` (logical) to use
 #' robustness weights, `outer` for the number of robustness iterations, `tol`
 #' to iterate the inner loop until no component changes by more than `tol`
 #' relative to its range (0.001 by default with multiple seasonal components;
-#' `iterations` is then the maximum number of iterations), and
+#' `iterations` is then the maximum number of iterations, or 100 if not
+#' given), and
 #' [stats::stl()] style arguments (such as `s.window` or `t.degree`), which give
 #' defaults for the `season()`, `trend()` and `lowpass()` specials.
 #'
@@ -479,6 +553,8 @@ model_sum.stl_decomposition <- function(x){
 #'
 #' @references
 #' R. B. Cleveland, W. S. Cleveland, J.E. McRae, and I. Terpenning (1990) STL: A Seasonal-Trend Decomposition Procedure Based on Loess. Journal of Official Statistics, 6, 3–73.
+#'
+#' K. Bandara, R. J. Hyndman and C. Bergmeir (2025) MSTL: A seasonal-trend decomposition algorithm for time series with multiple seasonal patterns. International Journal of Operational Research, 52(1), 79–98.
 #'
 #' P. Speckman (1988) Kernel smoothing in partial linear models. Journal of the Royal Statistical Society, Series B, 50(3), 413–436.
 #'

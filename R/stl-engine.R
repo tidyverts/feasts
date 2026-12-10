@@ -54,8 +54,9 @@ stl_is_periodic <- function(window){
 #' @param robust,outer As in [stats::stl()].
 #' @param inner The number of inner loop iterations, or with `tol`, the
 #'   maximum number. Defaults to 2, or 1 if `robust` (as in [stats::stl()]),
-#'   except with multiple seasonal components, which iterate until they
-#'   converge.
+#'   except with multiple seasonal components (without `robust`), which
+#'   default to at most 3 iterations (see `stl_default_inner`). With `tol` and
+#'   no `inner`, at most 100 iterations.
 #' @param tol If not `NULL`, the inner loop stops once no component changes
 #'   by more than `tol` relative to its range.
 #'
@@ -81,11 +82,17 @@ stl_engine <- function(y, seasons = list(), trend = list(), lowpass = list(),
   xreg <- stl_xreg_terms(xreg, n)
   X <- xreg$x
 
-  # Backfitting multiple seasonal components needs more than STL's two inner
-  # iterations to converge.
-  if (is.null(inner) && length(seasons) > 1) {
-    inner <- 100L
-    tol <- tol %||% stl_default_tol
+  # Backfitting multiple seasonal components takes one more inner iteration
+  # than STL's two (see stl_default_inner). With robustness iterations the
+  # default is one inner iteration per outer iteration, as in stats::stl().
+  if (is.null(inner) && length(seasons) > 1 && !robust) {
+    if (is.null(tol)) {
+      inner <- stl_default_inner
+      tol <- stl_default_tol
+    } else {
+      # Iterate to the requested tolerance
+      inner <- 100L
+    }
   }
   inner <- inner %||% if (robust) 1L else 2L
   outer <- outer %||% if (robust) 15L else 0L
@@ -251,8 +258,23 @@ stl_xreg_terms <- function(xreg, n){
   list(x = x, window = get("window"), degree = get("degree"), jump = get("jump"))
 }
 
-# Default convergence tolerance for backfitting multiple seasonal components:
-# the largest change in any component relative to its range.
+# Default number of inner iterations for multiple seasonal components. Fully
+# converged backfitting is not the most accurate decomposition: components with
+# long periods (a yearly period observed for three years) are nearly collinear
+# with the trend and with each other, so they are weakly identified and the
+# iterations keep moving along directions the data cannot determine, giving
+# worse estimates as well as being slow. Stopping early regularises these, as
+# it does for any backfitting. In simulations of daily and hourly series with
+# two or three seasonal periods (deterministic and stochastic seasonality, as
+# in Bandara et al., 2025), RMSE against the true components was lowest at 3
+# iterations, which matches fully converged backfitting where the components
+# are well identified (and so is better than MSTL's sweeps, which are not
+# estimated jointly with the trend), and is much better where they are not.
+# With robustness iterations, one inner iteration per outer iteration was best.
+stl_default_inner <- 3L
+
+# Default convergence tolerance for stopping early: the largest change in any
+# component relative to its range.
 stl_default_tol <- 1e-3
 
 # Default trend window without seasonality. STL's rule for the trend window,
