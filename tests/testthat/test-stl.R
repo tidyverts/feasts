@@ -77,7 +77,8 @@ test_that("Robust STL engine is equivalent to stats::stl() when its median is ex
       args <- list(cfg$x, s.window = cfg$s.window, robust = TRUE, inner = inner)
       if (!do.call(stats_stl_median_exact, c(args, outer = cfg$outer))) next
       n_checked <- n_checked + 1
-      do.call(expect_stl_equal_stats, c(args, outer = cfg$outer))
+      # Robustness weights amplify floating point differences across platforms
+      do.call(expect_stl_equal_stats, c(args, outer = cfg$outer, tolerance = 1e-10))
     }
   }
   expect_gte(n_checked, 6)
