@@ -47,6 +47,12 @@ the times and durations returned by feasts.
 
 ## Improvements
 
+* Added a `forecast()` method for `X_13ARIMA_SEATS()`, giving the regARIMA
+  model's forecasts as distributions. The forecasts are produced when the model
+  is estimated, so the horizon is limited by `forecast(maxlead = ...)`. Prior
+  adjustments (such as the leap year adjustment of log transformed series) are
+  included, so the intervals match those of X-13ARIMA-SEATS. Only log and
+  untransformed models are currently supported (#151).
 * `STL()` can now include regressors (with `xreg()`, or as other terms in the
   formula), whose effects are estimated jointly with the trend and seasonal
   components and are given as components of the decomposition. Their

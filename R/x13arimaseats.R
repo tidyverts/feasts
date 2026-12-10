@@ -57,6 +57,11 @@ train_x13arimaseats <- function(.data, formula, specials, ...,
     specification[missing_spc] <- default_spc[missing_spc]
   }
 
+  # Save the forecast tables needed by forecast()
+  specification[["forecast.save"]] <- union(
+    specification[["forecast.save"]], c("ftr", "fct")
+  )
+
   # Add tsp
   y <- as.ts(.data)
   if(!is.null(xreg)) xreg <- ts(xreg, start = stats::start(y), frequency = stats::frequency(y))
@@ -164,34 +169,43 @@ components.feasts_x13arimaseats <- function(object, ...){
 
 #' @importFrom fabletools forecast
 #' @export
-forecast.feasts_x13arimaseats <- function(
-    object, new_data = NULL, specials = NULL,
-    bootstrap = FALSE, ...) {
-  if(bootstrap)
-    stop("Bootstrapped forecasts are not supported in X-13ARIMA-SEATS.")
-  if(is.null(object$fit$series$ftr)) {
-    stop("Transormed forecasts and standard errors must be available to extract forecasts.
-Specify forecast(save = \"ftr\") in the model specials to obtain forecasts")
+forecast.feasts_x13arimaseats <- function(object, new_data, specials = NULL, ...) {
+  ftr <- object$fit$series$ftr
+  fct <- object$fit$series$fct
+  if(is.null(ftr) || is.null(fct)) {
+    abort("Forecasts are not available from this X-13ARIMA-SEATS model.
+X-13ARIMA-SEATS produces forecasts when the model is estimated, so the model must be refitted to obtain them.")
   }
-  fc <- object$fit$series$ftr
-  if(nrow(fc) < nrow(new_data))
-    stop(sprintf(
-"The specified forecast maxlead of %i is insufficient to extract %i forecasts.
-Specify the number of forecasts in the forecast(maxlead = ...) model special.",
-nrow(fc), nrow(new_data)))
+  h <- NROW(new_data)
+  if(NROW(ftr) < h) {
+    abort(sprintf(
+      "The model only contains %i forecasts, but %i were requested.
+Increase the forecast horizon with the `forecast(maxlead = ...)` model special.",
+      NROW(ftr), h))
+  }
+  ftr <- ftr[seq_len(h),,drop = FALSE]
+  fct <- fct[seq_len(h),,drop = FALSE]
+
+  # The transformed forecasts (ftr) are on the prior adjusted scale, which
+  # excludes prior adjustments such as leap year (applied by default to log
+  # transformed series), length-of-month/quarter, and user specified prior
+  # adjustment factors. The intervals of the untransformed forecasts (fct)
+  # include these adjustments and are symmetric on the transformed scale, so
+  # the adjustment is the offset of their transformed midpoint from ftr.
+  mu <- ftr[,"forecast"]
+  se <- ftr[,"standarderror"]
   trans <- get_x13_transformation(object$fit)
-
-  fc <- fc[seq_len(nrow(new_data)),]
-  # ci <- object$fit$spc$forecast$probability%||%0.95
-  # se <- (fc[,"upperci"] - fc[,"forecast"])/qnorm((1+ci)/2)
-
-  mu <- fc[,"forecast"]
-  se <- fc[,"standarderror"]
-  fc <- if(trans == "Log(y)")
-    distributional::dist_lognormal(mu, se)
-  else
-    distributional::dist_normal(mu, se)
-  fc
+  if(trans == "Log(y)") {
+    adj <- (log(fct[,"lowerci"]) + log(fct[,"upperci"]))/2 - mu
+    distributional::dist_lognormal(mu + adj, se)
+  } else if (trans == "No transformation") {
+    adj <- (fct[,"lowerci"] + fct[,"upperci"])/2 - mu
+    distributional::dist_normal(mu + adj, se)
+  } else {
+    abort(sprintf(
+      "Forecasts from X-13ARIMA-SEATS models using the %s transformation are not yet supported.",
+      trans))
+  }
 }
 
 #' @importFrom fabletools model_sum
