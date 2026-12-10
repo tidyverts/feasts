@@ -47,9 +47,13 @@
 #' @param y,x The column(s) from the tsibble used to compute the ACF, PACF or
 #' CCF.
 #' @param ... Deprecated, variables should be passed to `y` (and `x` for `CCF`).
-#' @param lag_max maximum lag at which to calculate the acf. Default is 10*log10(N/m)
-#' where N is the number of observations and m the number of series. Will be
-#' automatically limited to one less than the number of observations in the series.
+#' @param lag_max maximum lag at which to calculate the acf. The default is the
+#' larger of 10*log10(N/k) and two cycles of the longest seasonal period m of
+#' the data (2*m), where N is the number of observations and k the number of
+#' columns. Only seasonal periods observed at least 4 times (N >= 4*m) with two
+#' cycles of at most 1000 lags are used, so half-hourly data shows two weeks of
+#' lags if it spans at least four weeks. Will be automatically limited to one
+#' less than the number of observations in the series.
 #' @param type character string giving the type of ACF to be computed. Allowed
 #' values are `"correlation"` (the default) or `"covariance"`. The `"partial"`
 #' type of `ACF()` is deprecated, use `PACF()` instead.
@@ -255,10 +259,11 @@ cf_compute <- function(.data, vars, estimator, measure, lag_max, type,
   uncertainty <- cf_uncertainty_spec(uncertainty, estimator, measure, type,
                                      call = call)
   period <- if(identical(uncertainty$kind, "resample")) cf_period(.data) else 1
+  periods <- if(is.null(lag_max)) cf_periods(.data) else numeric()
   build_cf(.data, function(...) {
     x <- cf_prepare(list(...), na.action)
     # Resolved once, so the lags of resampled series match those of the data.
-    lag_max <- cf_lag_max(lag_max, nrow(x), ncol(x))
+    lag_max <- cf_lag_max(lag_max, nrow(x), ncol(x), periods)
     out <- cf_values(x, estimator, measure, lag_max, type)
     if(!is.null(uncertainty)) {
       out <- cf_add_uncertainty(out, x, uncertainty, estimator, measure,
@@ -277,6 +282,19 @@ cf_period <- function(.data){
   )
   period <- suppressWarnings(as.numeric(period)[1])
   if(is.na(period) || period < 1) 1 else period
+}
+
+# The seasonal periods of `.data` (in observations), which are used to choose
+# the default `lag_max`. Empty if it has none, or they can't be determined
+# (e.g. an irregular index, whose periods are infinite).
+cf_periods <- function(.data){
+  periods <- tryCatch(
+    suppressWarnings(as.numeric(
+      fabletools::get_frequencies(NULL, .data, .auto = "all")
+    )),
+    error = function(e) numeric()
+  )
+  periods[!is.na(periods) & is.finite(periods) & periods > 1]
 }
 
 # Combine the selected columns of a series into an n x k numeric matrix and
@@ -328,11 +346,19 @@ cf_acvf <- function(x, estimator, lag_max = NULL, measure = "acf"){
   acvf
 }
 
-# The default maximum lag of stats::acf(), stats::pacf() and stats::ccf(),
-# limited to one less than the number of observations `n` of the `k` series.
-cf_lag_max <- function(lag_max, n, k){
+# The maximum lag, limited to one less than the number of observations `n` of
+# the `k` series. The default is that of stats::acf(), stats::pacf() and
+# stats::ccf(), extended to two cycles of the longest seasonal period in
+# `periods` that is observed at least 4 times (so the ACF at the last lag uses
+# at least half of the data) and whose two cycles span at most 1000 lags (as
+# in forecast::Acf(), which uses two cycles of the longest seasonal period).
+cf_lag_max <- function(lag_max, n, k, periods = numeric()){
   if(is.null(lag_max)) {
     lag_max <- floor(10 * (log10(n) - log10(k)))
+    periods <- periods[n >= 4 * periods & 2 * periods <= 1000]
+    if(length(periods)) {
+      lag_max <- max(lag_max, ceiling(2 * max(periods)))
+    }
   }
   lag_max <- as.integer(min(lag_max, n - 1L))
   if(is.na(lag_max) || lag_max < 0) {

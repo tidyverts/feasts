@@ -47,6 +47,11 @@ the times and durations returned by feasts.
 
 ## Improvements
 
+* The default `lag_max` of `ACF()`, `PACF()` and `CCF()` now spans two cycles
+  of the longest seasonal period observed at least four times (with at most
+  1000 lags), if that is longer than `10*log10(N/k)`. For example, half-hourly
+  electricity demand now shows two weeks of lags rather than less than a day,
+  and monthly series show at least two years (#96).
 * Added a `forecast()` method for `X_13ARIMA_SEATS()`, giving the regARIMA
   model's forecasts as distributions. The forecasts are produced when the model
   is estimated, so the horizon is limited by `forecast(maxlead = ...)`. Prior

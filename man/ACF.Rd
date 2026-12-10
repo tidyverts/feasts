@@ -50,9 +50,13 @@ CCF.}
 
 \item{...}{Deprecated, variables should be passed to \code{y} (and \code{x} for \code{CCF}).}
 
-\item{lag_max}{maximum lag at which to calculate the acf. Default is 10*log10(N/m)
-where N is the number of observations and m the number of series. Will be
-automatically limited to one less than the number of observations in the series.}
+\item{lag_max}{maximum lag at which to calculate the acf. The default is the
+larger of 10\emph{log10(N/k) and two cycles of the longest seasonal period m of
+the data (2}m), where N is the number of observations and k the number of
+columns. Only seasonal periods observed at least 4 times (N >= 4*m) with two
+cycles of at most 1000 lags are used, so half-hourly data shows two weeks of
+lags if it spans at least four weeks. Will be automatically limited to one
+less than the number of observations in the series.}
 
 \item{type}{character string giving the type of ACF to be computed. Allowed
 values are \code{"correlation"} (the default) or \code{"covariance"}. The \code{"partial"}

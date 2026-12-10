@@ -70,6 +70,32 @@ test_that("CCF", {
 })
 
 
+test_that("default lag_max spans two seasonal periods", {
+  hourly <- function(n) tsibble::tsibble(
+    t = as.POSIXct("2020-01-06", tz = "UTC") + 3600 * seq_len(n),
+    y = rnorm(n), index = t
+  )
+  # Two weeks for hourly data observed for at least four weeks
+  expect_equal(NROW(ACF(hourly(24 * 7 * 5), y)), 2L * 168L)
+  expect_equal(NROW(PACF(hourly(24 * 7 * 5), y)), 2L * 168L)
+  # Otherwise two days, when the weekly period isn't observed four times
+  expect_equal(NROW(ACF(hourly(24 * 7 * 3), y)), 2L * 24L)
+
+  # Two years for monthly data, if longer than 10*log10(N)
+  monthly <- tsibble::tsibble(
+    i = tsibble::yearmonth(0:119), y = rnorm(120), index = i
+  )
+  expect_equal(NROW(ACF(monthly, y)), 24L)
+  expect_equal(NROW(CCF(monthly, y, y)), 2L * 24L + 1L)
+
+  # The seasonal default is limited to 1000 lags
+  expect_equal(cf_lag_max(NULL, 1e5, 1, c(48, 336, 17532)), 672L)
+  expect_equal(cf_lag_max(NULL, 1e5, 1, c(288, 2016)), 576L)
+  expect_equal(cf_lag_max(NULL, 30, 1, numeric()), floor(10 * log10(30)))
+  # An explicit lag_max is kept
+  expect_equal(cf_lag_max(5, 1e5, 1, c(48, 336)), 5L)
+})
+
 test_that("ACF() lags are mixtime durations", {
   skip_if_not_installed("mixtime")
   mt <- tsibble::tsibble(
@@ -191,9 +217,10 @@ test_that("Tapered estimator matches the previous implementation", {
     0.05401797863, 0.05895982104, -0.0146994985
   ), tolerance = 1e-8)
 
-  # Default lag_max, and covariances from the tapered estimator
+  # Default lag_max (two years of monthly data), and covariances from the
+  # tapered estimator
   cf <- ACF(usacc, value, estimator = "tapered")
-  expect_equal(NROW(cf), floor(10 * log10(72)))
+  expect_equal(NROW(cf), 24L)
   expect_equal(
     ACF(usacc, value, estimator = "tapered", type = "covariance")$acf,
     cf$acf * mean((usacc$value - mean(usacc$value))^2)
