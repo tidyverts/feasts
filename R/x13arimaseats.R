@@ -177,18 +177,27 @@ components.feasts_x13arimaseats <- function(object, ...){
 #' @importFrom fabletools forecast
 #' @export
 forecast.feasts_x13arimaseats <- function(object, new_data, specials = NULL, ...) {
-  ftr <- object$fit$series$ftr
-  fct <- object$fit$series$fct
-  if(is.null(ftr) || is.null(fct)) {
-    abort("Forecasts are not available from this X-13ARIMA-SEATS model.
-X-13ARIMA-SEATS produces forecasts when the model is estimated, so the model must be refitted to obtain them.")
-  }
   h <- NROW(new_data)
-  if(NROW(ftr) < h) {
+  fit <- object$fit
+  trans <- get_x13_transformation(fit)
+  if(!trans %in% c("Log(y)", "No transformation")) {
     abort(sprintf(
-      "The model only contains %i forecasts, but %i were requested.
-Increase the forecast horizon with the `forecast(maxlead = ...)` model special.",
-      NROW(ftr), h))
+      "Forecasts from X-13ARIMA-SEATS models using the %s transformation are not yet supported.",
+      trans))
+  }
+  xreg <- do.call("cbind", specials$xreg %||% list())
+  # X-13ARIMA-SEATS produces forecasts when the model is estimated, so the
+  # model is estimated again when it hasn't saved enough forecasts or the
+  # forecasts need future values of exogenous regressors.
+  if(!is.null(xreg) || NROW(fit$series$ftr) < h) {
+    fit <- x13_forecast_refit(fit, h, xreg)
+  }
+  ftr <- fit$series$ftr
+  fct <- fit$series$fct
+  if(NROW(ftr) < h || NROW(fct) < h) {
+    abort(sprintf(
+      "X-13ARIMA-SEATS produced %i forecasts, but %i were requested.",
+      min(NROW(ftr), NROW(fct)), h))
   }
   ftr <- ftr[seq_len(h),,drop = FALSE]
   fct <- fct[seq_len(h),,drop = FALSE]
@@ -201,17 +210,12 @@ Increase the forecast horizon with the `forecast(maxlead = ...)` model special."
   # the adjustment is the offset of their transformed midpoint from ftr.
   mu <- ftr[,"forecast"]
   se <- ftr[,"standarderror"]
-  trans <- get_x13_transformation(object$fit)
   if(trans == "Log(y)") {
     adj <- (log(fct[,"lowerci"]) + log(fct[,"upperci"]))/2 - mu
     distributional::dist_lognormal(mu + adj, se)
-  } else if (trans == "No transformation") {
+  } else {
     adj <- (fct[,"lowerci"] + fct[,"upperci"])/2 - mu
     distributional::dist_normal(mu + adj, se)
-  } else {
-    abort(sprintf(
-      "Forecasts from X-13ARIMA-SEATS models using the %s transformation are not yet supported.",
-      trans))
   }
 }
 
@@ -339,6 +343,25 @@ x13_outlier_in_span <- function(vars, y) {
       TRUE
     }
   }, logical(1L))
+}
+
+# Estimate a fitted model again with its original specification to produce
+# `h` forecasts. `xreg` contains the future values of any exogenous regressors.
+# Estimating the model again with the same data gives the same model, and
+# unlike fixing its coefficients this keeps the uncertainty of the estimated
+# regression effects in the forecast standard errors.
+x13_forecast_refit <- function(fit, h, xreg = NULL) {
+  specification <- fit$list
+  if(!is.null(xreg)) {
+    y <- fit$x
+    xreg <- rbind(as.matrix(specification$xreg), as.matrix(xreg))
+    specification[["xreg"]] <- ts(xreg, start = stats::start(y), frequency = stats::frequency(y))
+  }
+  specification[["forecast.maxlead"]] <- h
+  specification[["forecast.save"]] <- union(
+    specification[["forecast.save"]], c("ftr", "fct")
+  )
+  seasonal::seas(list = specification)
 }
 
 #' @importFrom fabletools model_sum

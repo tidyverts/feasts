@@ -46,17 +46,48 @@ test_that("X-13ARIMA-SEATS forecasts without transformation", {
   expect_equal(fc$.mean, unname(fit[[1]][[1]]$fit$fit$series$fct[1:24,"forecast"]))
 })
 
-test_that("X-13ARIMA-SEATS forecast errors", {
+test_that("X-13ARIMA-SEATS forecasts beyond the saved forecasts", {
   fit <- tsbl_air %>%
     model(X_13ARIMA_SEATS(value ~ forecast(maxlead = 12)))
   # X-13ARIMA-SEATS may produce more forecasts than maxlead
   h <- nrow(fit[[1]][[1]]$fit$fit$series$ftr)
-  expect_equal(nrow(forecast(fit, h = h)), h)
-  expect_error(forecast(fit, h = h + 1), "forecast\\(maxlead = ...\\)")
+  fc <- forecast(fit, h = h)
+  expect_equal(nrow(fc), h)
+
+  # Longer horizons estimate the model again, giving the same forecasts
+  fc_long <- forecast(fit, h = h + 24)
+  expect_equal(nrow(fc_long), h + 24)
+  expect_equal(fc_long$value[seq_len(h)], fc$value)
+  x13 <- seasonal::seas(AirPassengers, forecast.maxlead = h + 24, forecast.save = "fct")
+  interval <- hilo(fc_long$value, 95)
+  expect_equal(vctrs::field(interval, "lower"), as.numeric(x13$series$fct[,"lowerci"]))
+  expect_equal(vctrs::field(interval, "upper"), as.numeric(x13$series$fct[,"upperci"]))
 
   fit <- tsbl_air %>%
     model(X_13ARIMA_SEATS(value ~ transform(`function` = "sqrt")))
   expect_error(forecast(fit, h = 12), "not yet supported")
+})
+
+test_that("X-13ARIMA-SEATS forecasts with exogenous regressors", {
+  set.seed(1)
+  z <- rnorm(nrow(tsbl_air) + 24)
+  train <- tsbl_air %>% mutate(z = z[seq_len(nrow(tsbl_air))])
+  future <- new_data(train, 24) %>% mutate(z = z[-seq_len(nrow(train))])
+
+  # X-13ARIMA-SEATS requires regressors over the forecast horizon, so the
+  # model is estimated without forecasts
+  fit <- train %>%
+    model(X_13ARIMA_SEATS(value ~ xreg(z) + x11() + forecast(maxlead = 0)))
+  fc <- forecast(fit, future)
+  expect_equal(nrow(fc), 24)
+
+  x13 <- seasonal::seas(
+    AirPassengers, xreg = ts(z, start = c(1949, 1), frequency = 12), x11 = "",
+    forecast.maxlead = 24, forecast.save = "fct"
+  )
+  interval <- hilo(fc$value, 95)
+  expect_equal(vctrs::field(interval, "lower"), as.numeric(x13$series$fct[,"lowerci"]))
+  expect_equal(vctrs::field(interval, "upper"), as.numeric(x13$series$fct[,"upperci"]))
 })
 
 test_that("X-13ARIMA-SEATS refit", {

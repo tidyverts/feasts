@@ -53,11 +53,13 @@ the times and durations returned by feasts.
   electricity demand now shows two weeks of lags rather than less than a day,
   and monthly series show at least two years (#96).
 * Added a `forecast()` method for `X_13ARIMA_SEATS()`, giving the regARIMA
-  model's forecasts as distributions. The forecasts are produced when the model
-  is estimated, so the horizon is limited by `forecast(maxlead = ...)`. Prior
-  adjustments (such as the leap year adjustment of log transformed series) are
-  included, so the intervals match those of X-13ARIMA-SEATS. Only log and
-  untransformed models are currently supported (#151).
+  model's forecasts as distributions. Forecasts saved when the model was
+  estimated are used where possible, otherwise the model is estimated again to
+  produce forecasts for the requested horizon and any future values of
+  exogenous regressors. Prior adjustments (such as the leap year adjustment of
+  log transformed series) are included, so the intervals match those of
+  X-13ARIMA-SEATS. Only log and untransformed models are currently supported
+  (#151).
 * Added a `refit()` method for `X_13ARIMA_SEATS()`, which applies a fitted
   model to new data. The automatically selected ARIMA orders, regression
   variables (including outliers), transformation and X-11 filters are kept, and
