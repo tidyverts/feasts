@@ -90,8 +90,10 @@ feat_stl <- function(x, .period, s.window = 11, .index = NULL, ...){
   var_loo <- (var_e * (n - 1) - d)/(n - 2)
   spikiness <- var(var_loo, na.rm = TRUE)
 
-  # Linearity & curvature
-  tren.coef <- coef(lm(trend ~ poly(seq(n), degree = 2L)))[2L:3L]
+  # Linearity & curvature: the coefficients of a regression of the trend on
+  # orthonormal polynomials, which are orthogonal to the intercept, are their
+  # inner products with the trend
+  tren.coef <- crossprod(poly(seq(n), degree = 2L), trend)
   linearity <- tren.coef[[1L]]
   curvature <- tren.coef[[2L]]
 
@@ -103,13 +105,14 @@ feat_stl <- function(x, .period, s.window = 11, .index = NULL, ...){
   names(seasonal_strength) <- sprintf("seasonal_strength_%s", names(seasonalities))
 
   # Position of peaks and troughs
-  seasonal_peak <- imap(seasonalities, function(seas, nm){
-    seasonal_position(which.max(seas) + rle_window[1] - 1, .period, nm, .index)
+  # (found together, so the index is converted once per seasonality)
+  seasonal_extrema <- imap(seasonalities, function(seas, nm){
+    obs <- c(which.max(seas), which.min(seas)) + rle_window[1] - 1
+    seasonal_position(obs, .period, nm, .index)
   })
+  seasonal_peak <- map(seasonal_extrema, function(pos) pos[1L])
   names(seasonal_peak) <- sprintf("seasonal_peak_%s", names(seasonalities))
-  seasonal_trough <- imap(seasonalities, function(seas, nm){
-    seasonal_position(which.min(seas) + rle_window[1] - 1, .period, nm, .index)
-  })
+  seasonal_trough <- map(seasonal_extrema, function(pos) pos[2L])
   names(seasonal_trough) <- sprintf("seasonal_trough_%s", names(seasonalities))
 
   acf_resid <- stats::acf(remainder, lag.max = max(c(10, .period)),

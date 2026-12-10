@@ -56,11 +56,13 @@ as_mixtime_index <- function(x) {
 # calendar period) it is a cyclical time of unitless observations, which has
 # no temporal meaning beyond the position in the cycle (from 0).
 seasonal_position <- function(obs, period, name, .index = NULL) {
-  .index <- as_mixtime_index(.index)
+  # Only the observations' times are converted, as converting the whole index
+  # is slow
+  .index <- if (!is.null(.index)) as_mixtime_index(.index[obs])
   if (!is.null(.index)) {
     cycle <- time_unit_named(.index, name)
     if (!is.null(cycle)) {
-      return(cyclical_free_position(.index[obs], cycle))
+      return(cyclical_free_position(.index, cycle))
     }
   }
   pos <- unname(obs %% period)
