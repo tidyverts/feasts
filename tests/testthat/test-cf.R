@@ -240,3 +240,101 @@ test_that("cf_values() computes correlation functions of numeric matrices", {
   expect_identical(out$lag, 1:4)
   expect_equal(out$value, as.numeric(stats::pacf(dt$y, lag.max = 4, plot = FALSE)$acf))
 })
+
+test_that("Uncertainty specifications", {
+  expect_s3_class(cf_bartlett(), "cf_uncertainty")
+  expect_output(print(cf_bartlett()), "<cf uncertainty: bartlett>")
+  expect_identical(cf_bartlett()$kind, "analytic")
+
+  # Given by name
+  expect_equal(
+    ACF(dt, y, uncertainty = "bartlett"),
+    ACF(dt, y, uncertainty = cf_bartlett())
+  )
+  expect_error(ACF(dt, y, uncertainty = "nope"), "Unknown `uncertainty`")
+  expect_error(ACF(dt, y, uncertainty = 1), "must be a string or a <cf_uncertainty>")
+
+  # Unsupported combinations
+  expect_error(
+    ACF(dt, y, estimator = "tapered", uncertainty = "bartlett"),
+    "doesn't support the `tapered` estimator"
+  )
+  expect_error(
+    ACF(dt, y, type = "covariance", uncertainty = "bartlett"),
+    "only supports `type = \"correlation\"`"
+  )
+  expect_error(
+    CCF(dt, y, x, type = "covariance", uncertainty = "bartlett"),
+    "only supports `type = \"correlation\"`"
+  )
+})
+
+test_that("Uncertainty gives distributions and point estimates", {
+  for (fn in list(ACF, PACF)) {
+    plain <- fn(dt, y)
+    cf <- fn(dt, y, uncertainty = "bartlett")
+    measure <- names(plain)[2]
+    expect_identical(names(cf), c("lag", measure, ".estimate"))
+    expect_true(distributional::is_distribution(cf[[measure]]))
+    expect_type(cf$.estimate, "double")
+    expect_equal(cf$.estimate, plain[[measure]])
+    expect_equal(cf$lag, plain$lag)
+    expect_s3_class(cf, "tbl_cf")
+    expect_equal(mean(cf[[measure]]), cf$.estimate)
+  }
+  plain <- CCF(dt, y, x)
+  cf <- CCF(dt, y, x, uncertainty = "bartlett")
+  expect_identical(names(cf), c("lag", "ccf", ".estimate"))
+  expect_equal(cf$.estimate, plain$ccf)
+
+  # Without uncertainty the output is unchanged
+  expect_identical(names(plain), c("lag", "ccf"))
+  expect_type(plain$ccf, "double")
+})
+
+test_that("Bartlett standard errors", {
+  x <- as.numeric(USAccDeaths)
+  d <- tsibble::tsibble(t = seq_along(x), y = x, z = as.numeric(ldeaths)[1:72], index = t)
+  sigma <- function(dist) vapply(distributional::parameters(dist)$sigma, identity, numeric(1))
+
+  # As plot.acf(ci.type = "ma"): clim0 * sqrt(cumsum(c(1, 2 * acf[-1]^2)))
+  cf <- ACF(d, y, lag_max = 20, uncertainty = "bartlett")
+  r <- stats::acf(x, lag.max = 20, plot = FALSE)
+  se <- sqrt(cumsum(c(1, 2 * r$acf[-1]^2))) / sqrt(r$n.used)
+  expect_equal(sigma(cf$acf), se[-length(se)])
+  expect_equal(
+    quantile(cf$acf, 0.975),
+    cf$.estimate + qnorm(0.975) * se[-length(se)]
+  )
+
+  # Quenouille's standard error for the PACF
+  cf <- PACF(d, y, uncertainty = "bartlett")
+  expect_equal(sigma(cf$pacf), rep(1 / sqrt(72), nrow(cf)))
+
+  # Bartlett's (1955) variance of cross-correlations of uncorrelated series
+  cf <- CCF(d, y, z, lag_max = 10, uncertainty = "bartlett")
+  ry <- stats::acf(d$y, lag.max = 10, plot = FALSE)$acf[-1]
+  rz <- stats::acf(d$z, lag.max = 10, plot = FALSE)$acf[-1]
+  expect_equal(sigma(cf$ccf), rep(sqrt((1 + 2 * sum(ry * rz)) / 72), 21))
+
+  # n is the number of observations after handling missing values
+  na <- d
+  na$y[1:2] <- NA
+  cf <- PACF(na, y, uncertainty = "bartlett")
+  expect_equal(sigma(cf$pacf), rep(1 / sqrt(70), nrow(cf)))
+})
+
+test_that("Uncertainty of keyed data", {
+  kd <- tsibble::tsibble(
+    k = rep(c("a", "b"), c(40, 30)), t = c(1:40, 1:30), y = rnorm(70),
+    index = t, key = k
+  )
+  cf <- ACF(kd, y, uncertainty = "bartlett")
+  plain <- ACF(kd, y)
+  expect_equal(cf$.estimate, plain$acf)
+  expect_equal(cf$k, plain$k)
+  expect_equal(
+    vapply(distributional::parameters(cf$acf[cf$k == "b"])$sigma, identity, numeric(1)),
+    sqrt(cumsum(c(1, 2 * plain$acf[plain$k == "b"]^2)) / 30)[seq_len(sum(plain$k == "b"))]
+  )
+})

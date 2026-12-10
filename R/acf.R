@@ -24,6 +24,13 @@
 #'    autocorrelations from the Durbin-Levinson recursions (`PACF`), or the
 #'    cross-correlations or cross-covariances (`CCF`).
 #'
+#' Optionally, the uncertainty of the estimates can be quantified with the
+#' `uncertainty` argument (see [`cf_uncertainty`]). Analytic methods (such as
+#' `cf_bartlett()`) derive the distribution of each estimate from the
+#' estimated autocovariances, while resampling methods bootstrap the prepared
+#' series and repeat steps 2 and 3 for each replicate, so they work with any
+#' `estimator`.
+#'
 #' The `"tapered"` estimator implements the ACF and PACF estimates and plots
 #' described in Hyndman (2015), based on the banded and tapered estimates of
 #' autocovariance proposed by McMurry and Politis (2010).
@@ -51,6 +58,11 @@
 #' created by one of the [`acvf_estimators`] (such as
 #' `acvf_sample(demean = FALSE)`). The `"tapered"` estimator is univariate,
 #' so it can't be used with `CCF()`.
+#' @param uncertainty How the uncertainty of the estimates is quantified, either
+#' `NULL` (the default) for no uncertainty, the name of a method
+#' (`"bartlett"`), or a specification created by one of the
+#' [`cf_uncertainty`] methods (such as `cf_bartlett()`). Not every method
+#' supports every estimator, measure and `type`.
 #' @param na.action function to be called to handle missing values. `na.pass`
 #' can be used with the `"sample"` estimator.
 #' @param demean `r lifecycle::badge("deprecated")` Use
@@ -60,6 +72,12 @@
 #'
 #' @return The `ACF`, `PACF` and `CCF` functions return objects
 #' of class "tbl_cf", which is a tsibble containing the correlations computed.
+#' When `uncertainty` is used, the column of correlations (`acf`, `pacf` or
+#' `ccf`) is a distribution vector (from the distributional package) of
+#' each estimate, and the point estimates from the data are given in the
+#' numeric `.estimate` column that follows it. The intervals of these
+#' distributions describe the uncertainty of each estimate, which is separate
+#' from the white-noise reference bands drawn by [`autoplot()`].
 #'
 #' @author Mitchell O'Hara-Wild and Rob J Hyndman
 #'
@@ -71,7 +89,7 @@
 #' autocovariance matrices and the linear process bootstrap. \emph{Journal of
 #' Time Series Analysis}, 31(6), 471-482.
 #'
-#' @seealso [`acvf_estimators`], [`stats::acf()`], [`stats::pacf()`],
+#' @seealso [`acvf_estimators`], [`cf_uncertainty`], [`stats::acf()`], [`stats::pacf()`],
 #' [`stats::ccf()`]
 #'
 #' @examplesIf requireNamespace("tsibbledata", quietly = TRUE)
@@ -86,6 +104,9 @@
 #' # Banded and tapered estimates of the autocorrelation
 #' vic_elec %>% ACF(Temperature, estimator = "tapered")
 #'
+#' # Uncertainty of the estimates from Bartlett's formula
+#' aus_production %>% ACF(Beer, uncertainty = "bartlett")
+#'
 #' @importFrom tibble tibble
 #' @importFrom stats as.ts frequency
 #' @importFrom utils tail
@@ -95,7 +116,8 @@
 #' @export
 ACF <- function(.data, y, ..., lag_max = NULL,
                 type = c("correlation", "covariance", "partial"),
-                estimator = "sample", na.action = na.contiguous,
+                estimator = "sample", uncertainty = NULL,
+                na.action = na.contiguous,
                 demean = lifecycle::deprecated(),
                 tapered = lifecycle::deprecated()){
   type <- match.arg(type)
@@ -118,7 +140,8 @@ ACF <- function(.data, y, ..., lag_max = NULL,
     }
   }
   value <- cf_select(.data, enquos(y, ...), 1L, "ACF")
-  cf_compute(.data, value, estimator, measure, lag_max, type, na.action, "acf")
+  cf_compute(.data, value, estimator, measure, lag_max, type, na.action, "acf",
+             uncertainty)
 }
 
 #' @rdname ACF
@@ -129,11 +152,12 @@ ACF <- function(.data, y, ..., lag_max = NULL,
 #'
 #' @export
 PACF <- function(.data, y, ..., lag_max = NULL, estimator = "sample",
-                 na.action = na.contiguous,
+                 uncertainty = NULL, na.action = na.contiguous,
                  tapered = lifecycle::deprecated()){
   estimator <- cf_estimator(estimator, tapered, "PACF")
   value <- cf_select(.data, enquos(y, ...), 1L, "PACF")
-  cf_compute(.data, value, estimator, "pacf", lag_max, "correlation", na.action, "pacf")
+  cf_compute(.data, value, estimator, "pacf", lag_max, "correlation",
+             na.action, "pacf", uncertainty)
 }
 
 #' @rdname ACF
@@ -150,12 +174,14 @@ PACF <- function(.data, y, ..., lag_max = NULL, estimator = "sample",
 #' @export
 CCF <- function(.data, y, x, ..., lag_max = NULL,
                 type = c("correlation", "covariance"),
-                estimator = "sample", na.action = na.contiguous){
+                estimator = "sample", uncertainty = NULL,
+                na.action = na.contiguous){
   type <- match.arg(type)
   estimator <- cf_estimator(estimator, fn = "CCF")
   check_acvf_multivariate(estimator, 2L)
   value <- cf_select(.data, enquos(y, x, ...), 2L, "CCF")
-  cf_compute(.data, value, estimator, "ccf", lag_max, type, na.action, "ccf")
+  cf_compute(.data, value, estimator, "ccf", lag_max, type, na.action, "ccf",
+             uncertainty)
 }
 
 # Resolve the `estimator` of a *CF() function, including the deprecated
@@ -218,13 +244,36 @@ cf_select <- function(.data, vars, n, fn){
   vars[seq_len(n)]
 }
 
-# Compute a correlation function (`measure`) for each series of `.data`.
+# Compute a correlation function (`measure`) for each series of `.data`, with
+# the uncertainty of the estimates quantified by `uncertainty` (if not NULL).
 cf_compute <- function(.data, vars, estimator, measure, lag_max, type,
-                       na.action, name){
+                       na.action, name, uncertainty = NULL,
+                       call = caller_env()){
+  uncertainty <- cf_uncertainty_spec(uncertainty, estimator, measure, type,
+                                     call = call)
+  period <- if(identical(uncertainty$kind, "resample")) cf_period(.data) else 1
   build_cf(.data, function(...) {
     x <- cf_prepare(list(...), na.action)
-    cf_values(x, estimator, measure, lag_max, type)
+    # Resolved once, so the lags of resampled series match those of the data.
+    lag_max <- cf_lag_max(lag_max, nrow(x), ncol(x))
+    out <- cf_values(x, estimator, measure, lag_max, type)
+    if(!is.null(uncertainty)) {
+      out <- cf_add_uncertainty(out, x, uncertainty, estimator, measure,
+                                lag_max, type, period)
+    }
+    out
   }, vars, name)
+}
+
+# The smallest seasonal period of `.data` (1 if it has none, or it can't be
+# determined), which is passed to resampling uncertainty methods.
+cf_period <- function(.data){
+  period <- tryCatch(
+    fabletools::get_frequencies(NULL, .data, .auto = "smallest"),
+    error = function(e) 1
+  )
+  period <- suppressWarnings(as.numeric(period)[1])
+  if(is.na(period) || period < 1) 1 else period
 }
 
 # Combine the selected columns of a series into an n x k numeric matrix and
@@ -451,10 +500,183 @@ print.acvf_estimator <- function(x, ...){
   invisible(x)
 }
 
+#' Uncertainty of correlation function estimates
+#'
+#' These functions create specifications of how the uncertainty of the
+#' estimates from [`ACF()`], [`PACF()`] and [`CCF()`] is quantified. They are
+#' passed to the `uncertainty` argument of these functions, and can also be
+#' given by name, where `uncertainty = "bartlett"` is the same as
+#' `uncertainty = cf_bartlett()`. The correlation column of the result is then
+#' a distribution vector (from the distributional package) of each estimate,
+#' with the point estimates in the numeric `.estimate` column.
+#'
+#' `cf_bartlett()` gives normal distributions centred on the estimates, with
+#' standard errors from large-sample approximations. For `ACF()`, the
+#' standard error at lag \eqn{k} is from Bartlett's (1946) formula assuming the
+#' series is a moving average process of order \eqn{k-1},
+#' \eqn{\sqrt{(1 + 2\sum_{j=1}^{k-1} r_j^2) / n}}{sqrt((1 + 2 sum_{j<k} r_j^2) / n)},
+#' as used by `plot(acf(x), ci.type = "ma")`. For `PACF()`, the standard error
+#' is \eqn{1/\sqrt{n}}{1/sqrt(n)} (Quenouille, 1949). For `CCF()`, the
+#' variance of the cross-correlations is from Bartlett (1955) assuming that the
+#' two series are uncorrelated,
+#' \eqn{\frac{1}{n}\sum_{j=-L}^{L} \rho_{xx}(j) \rho_{yy}(j)}{(1/n) sum_{j=-L}^{L} r_xx(j) r_yy(j)},
+#' truncated at the maximum lag \eqn{L}. This is \eqn{1/n} if either series
+#' is white noise, but is larger for autocorrelated series, which is the usual
+#' reason to prewhiten the series before computing their cross-correlations.
+#' Here \eqn{n} is the number of observations after handling missing values.
+#' `cf_bartlett()` only supports the `"sample"` estimator and
+#' `type = "correlation"`.
+#'
+#' @return An uncertainty specification of class `cf_uncertainty`.
+#'
+#' @references Bartlett, M. S. (1946). On the theoretical specification and
+#' sampling properties of autocorrelated time-series. \emph{Supplement to the
+#' Journal of the Royal Statistical Society}, 8(1), 27-41.
+#'
+#' Bartlett, M. S. (1955). \emph{An Introduction to Stochastic Processes}.
+#' Cambridge University Press.
+#'
+#' Quenouille, M. H. (1949). Approximate tests of correlation in time-series.
+#' \emph{Journal of the Royal Statistical Society: Series B}, 11(1), 68-84.
+#'
+#' @seealso [`ACF()`], [`acvf_estimators`]
+#'
+#' @examplesIf requireNamespace("tsibbledata", quietly = TRUE)
+#' library(tsibbledata)
+#'
+#' aus_production %>% ACF(Beer, uncertainty = cf_bartlett())
+#' aus_production %>% PACF(Beer, uncertainty = "bartlett")
+#'
+#' @name cf_uncertainty
+NULL
+
+#' @rdname cf_uncertainty
+#' @export
+cf_bartlett <- function(){
+  new_cf_uncertainty("bartlett", "analytic", function(x, values, measure, type){
+    n <- nrow(x)
+    se <- switch(measure,
+      acf = sqrt(cumsum(c(1, 2 * values$value^2))[seq_along(values$value)] / n),
+      pacf = rep(1 / sqrt(n), length(values$value)),
+      ccf = {
+        acvf <- values$acvf
+        rho_y <- acvf[, 1, 1] / acvf[1, 1, 1]
+        rho_x <- acvf[, 2, 2] / acvf[1, 2, 2]
+        variance <- (1 + 2 * sum(rho_y[-1] * rho_x[-1])) / n
+        rep(sqrt(max(variance, 0)), length(values$value))
+      }
+    )
+    distributional::dist_normal(values$value, se)
+  }, estimators = "sample", types = "correlation")
+}
+
+# An uncertainty method `name` of `kind`:
+#
+# * "resample" methods have `fn(x, times, period = 1)`, which returns a list of
+#   `times` bootstrap replicates of the n x k numeric matrix `x` (each also an
+#   n x k matrix). `period` is the smallest seasonal period of the data.
+#   The correlation functions of each replicate are computed with the same
+#   estimator, measure and lags as the data.
+# * "analytic" methods have `fn(x, values, measure, type)`, which returns a
+#   distribution vector of the estimates in `values` (from `cf_values()`,
+#   including the autocovariance array `acvf`) of the matrix `x`.
+#
+# `estimators` are the names of the supported estimators (NULL for any), and
+# `measures` and `types` the supported measures and types.
+new_cf_uncertainty <- function(name, kind = c("resample", "analytic"), fn,
+                               estimators = NULL,
+                               measures = c("acf", "pacf", "ccf"),
+                               types = c("correlation", "covariance"),
+                               times = NULL){
+  kind <- match.arg(kind)
+  structure(
+    list(name = name, kind = kind, fn = fn, estimators = estimators,
+         measures = measures, types = types, times = times),
+    class = "cf_uncertainty"
+  )
+}
+
+#' @export
+print.cf_uncertainty <- function(x, ...){
+  cat(sprintf("<cf uncertainty: %s>\n", x$name))
+  invisible(x)
+}
+
+# Resolve the `uncertainty` of a *CF() function, and check that it supports
+# the `estimator`, `measure` and `type`.
+cf_uncertainty_spec <- function(uncertainty, estimator, measure, type,
+                                call = caller_env()){
+  if(is.null(uncertainty)) return(NULL)
+  uncertainty <- resolve_spec(uncertainty, prefix = "cf_",
+                              class = "cf_uncertainty", arg = "uncertainty",
+                              call = call)
+  method <- sprintf("The `%s` uncertainty method", uncertainty$name)
+  if(!measure %in% uncertainty$measures) {
+    fn <- c(acf = "ACF()", pacf = "PACF()", ccf = "CCF()")[[measure]]
+    abort(if(measure == "ccf") {
+      sprintf("%s only supports univariate series, so it can't be used with `%s`.",
+              method, fn)
+    } else {
+      sprintf("%s can't be used with `%s`.", method, fn)
+    }, call = call)
+  }
+  if(!is.null(uncertainty$estimators) &&
+     !estimator$name %in% uncertainty$estimators) {
+    abort(c(
+      sprintf("%s doesn't support the `%s` estimator.", method, estimator$name),
+      i = sprintf("It supports the %s estimator%s. Resampling methods support any estimator.",
+                  paste0("`", uncertainty$estimators, "`", collapse = ", "),
+                  if(length(uncertainty$estimators) > 1) "s" else "")
+    ), call = call)
+  }
+  if(!type %in% uncertainty$types) {
+    abort(sprintf(
+      "%s only supports %s.", method,
+      paste0("`type = \"", uncertainty$types, "\"`", collapse = " or ")
+    ), call = call)
+  }
+  uncertainty
+}
+
+# Add the uncertainty of the estimates `values` (from `cf_values()`) of the
+# numeric matrix `x`, replacing the values with their distributions and
+# keeping the point estimates in `estimate`.
+cf_add_uncertainty <- function(values, x, uncertainty, estimator, measure,
+                               lag_max, type, period = 1){
+  dist <- switch(uncertainty$kind,
+    analytic = uncertainty$fn(x, values, measure, type),
+    resample = {
+      replicates <- uncertainty$fn(x, uncertainty$times, period = period)
+      sims <- map(replicates, function(xb) {
+        cf_values(xb, estimator, measure, lag_max, type)$value
+      })
+      if(!all(lengths(sims) == length(values$value))) {
+        abort(sprintf(
+          "The `%s` uncertainty method gave replicates with different lags to the data.",
+          uncertainty$name
+        ))
+      }
+      # One row per lag, and one column per replicate.
+      sims <- matrix(unlist(sims), nrow = length(values$value))
+      if(nrow(sims) == 0) {
+        distributional::dist_degenerate(numeric())
+      } else {
+        distributional::dist_sample(
+          lapply(seq_len(nrow(sims)), function(i) sims[i, ])
+        )
+      }
+    }
+  )
+  values$estimate <- values$value
+  values$value <- dist
+  values
+}
+
 # Compute a correlation function for each series of `.data`.
 #
 # `cf_fn` takes the values of the quosures in `values` (evaluated within each
-# series) and returns a list of integer `lag` counts and numeric `value`s.
+# series) and returns a list of integer `lag` counts and `value`s (numeric, or
+# distributions with the numeric point `estimate`s).
 # The result is a tsibble indexed by lag, with the values in column `name`.
 #' @importFrom stats na.contiguous
 build_cf <- function(.data, cf_fn, values, name){
@@ -483,7 +705,11 @@ build_cf <- function(.data, cf_fn, values, name){
 
   out <- vctrs::vec_slice(keys, rep.int(seq_along(rows), n_lags))
   out[["lag"]] <- lag
-  out[[name]] <- as.numeric(unlist(map(cf, function(x) x[["value"]])))
+  value <- map(cf, function(x) x[["value"]])
+  out[[name]] <- if(length(value) > 0) vctrs::vec_c(!!!value) else numeric()
+  if(any(map_lgl(cf, function(x) !is.null(x[["estimate"]])))) {
+    out[[".estimate"]] <- as.numeric(unlist(map(cf, function(x) x[["estimate"]])))
+  }
 
   # The lags of each series are ordered and unique, so the tsibble is built
   # without the (slow) validation of its index.

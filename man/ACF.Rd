@@ -13,6 +13,7 @@ ACF(
   lag_max = NULL,
   type = c("correlation", "covariance", "partial"),
   estimator = "sample",
+  uncertainty = NULL,
   na.action = na.contiguous,
   demean = lifecycle::deprecated(),
   tapered = lifecycle::deprecated()
@@ -24,6 +25,7 @@ PACF(
   ...,
   lag_max = NULL,
   estimator = "sample",
+  uncertainty = NULL,
   na.action = na.contiguous,
   tapered = lifecycle::deprecated()
 )
@@ -36,6 +38,7 @@ CCF(
   lag_max = NULL,
   type = c("correlation", "covariance"),
   estimator = "sample",
+  uncertainty = NULL,
   na.action = na.contiguous
 )
 }
@@ -61,6 +64,12 @@ created by one of the \code{\link{acvf_estimators}} (such as
 \code{acvf_sample(demean = FALSE)}). The \code{"tapered"} estimator is univariate,
 so it can't be used with \code{CCF()}.}
 
+\item{uncertainty}{How the uncertainty of the estimates is quantified, either
+\code{NULL} (the default) for no uncertainty, the name of a method
+(\code{"bartlett"}), or a specification created by one of the
+\code{\link{cf_uncertainty}} methods (such as \code{cf_bartlett()}). Not every method
+supports every estimator, measure and \code{type}.}
+
 \item{na.action}{function to be called to handle missing values. \code{na.pass}
 can be used with the \code{"sample"} estimator.}
 
@@ -73,6 +82,12 @@ can be used with the \code{"sample"} estimator.}
 \value{
 The \code{ACF}, \code{PACF} and \code{CCF} functions return objects
 of class "tbl_cf", which is a tsibble containing the correlations computed.
+When \code{uncertainty} is used, the column of correlations (\code{acf}, \code{pacf} or
+\code{ccf}) is a distribution vector (from the distributional package) of
+each estimate, and the point estimates from the data are given in the
+numeric \code{.estimate} column that follows it. The intervals of these
+distributions describe the uncertainty of each estimate, which is separate
+from the white-noise reference bands drawn by \code{\link[=autoplot]{autoplot()}}.
 }
 \description{
 The function \code{ACF} computes an estimate of the autocorrelation function
@@ -101,6 +116,13 @@ autocorrelations from the Durbin-Levinson recursions (\code{PACF}), or the
 cross-correlations or cross-covariances (\code{CCF}).
 }
 
+Optionally, the uncertainty of the estimates can be quantified with the
+\code{uncertainty} argument (see \code{\link{cf_uncertainty}}). Analytic methods (such as
+\code{cf_bartlett()}) derive the distribution of each estimate from the
+estimated autocovariances, while resampling methods bootstrap the prepared
+series and repeat steps 2 and 3 for each replicate, so they work with any
+\code{estimator}.
+
 The \code{"tapered"} estimator implements the ACF and PACF estimates and plots
 described in Hyndman (2015), based on the banded and tapered estimates of
 autocovariance proposed by McMurry and Politis (2010).
@@ -125,6 +147,9 @@ vic_elec \%>\% ACF(Temperature) \%>\% autoplot()
 
 # Banded and tapered estimates of the autocorrelation
 vic_elec \%>\% ACF(Temperature, estimator = "tapered")
+
+# Uncertainty of the estimates from Bartlett's formula
+aus_production \%>\% ACF(Beer, uncertainty = "bartlett")
 \dontshow{\}) # examplesIf}
 \dontshow{if (requireNamespace("tsibbledata", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 vic_elec \%>\% PACF(Temperature)
@@ -152,7 +177,7 @@ autocovariance matrices and the linear process bootstrap. \emph{Journal of
 Time Series Analysis}, 31(6), 471-482.
 }
 \seealso{
-\code{\link{acvf_estimators}}, \code{\link[stats:acf]{stats::acf()}}, \code{\link[stats:pacf]{stats::pacf()}},
+\code{\link{acvf_estimators}}, \code{\link{cf_uncertainty}}, \code{\link[stats:acf]{stats::acf()}}, \code{\link[stats:pacf]{stats::pacf()}},
 \code{\link[stats:ccf]{stats::ccf()}}
 }
 \author{
