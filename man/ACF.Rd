@@ -66,8 +66,8 @@ so it can't be used with \code{CCF()}.}
 
 \item{uncertainty}{How the uncertainty of the estimates is quantified, either
 \code{NULL} (the default) for no uncertainty, the name of a method
-(\code{"bartlett"} or \code{"lpb"}), or a specification created by one of the
-\code{\link{cf_uncertainty}} methods (such as \code{cf_lpb(times = 500)}). Not every method
+(\code{"bartlett"}, \code{"lpb"} or \code{"block"}), or a specification created by one of the
+\code{\link{cf_uncertainty}} methods (such as \code{cf_block(times = 500)}). Not every method
 supports every estimator, measure and \code{type}.}
 
 \item{na.action}{function to be called to handle missing values. \code{na.pass}
@@ -119,9 +119,9 @@ cross-correlations or cross-covariances (\code{CCF}).
 Optionally, the uncertainty of the estimates can be quantified with the
 \code{uncertainty} argument (see \code{\link{cf_uncertainty}}). Analytic methods (such as
 \code{cf_bartlett()}) derive the distribution of each estimate from the
-estimated autocovariances, while resampling methods (such as \code{cf_lpb()})
-bootstrap the prepared series and repeat steps 2 and 3 for each replicate,
-so they work with any \code{estimator}.
+estimated autocovariances, while resampling methods (such as \code{cf_lpb()}
+and \code{cf_block()}) bootstrap the prepared series and repeat steps 2 and 3
+for each replicate, so they work with any \code{estimator}.
 
 The \code{"tapered"} estimator implements the ACF and PACF estimates and plots
 described in Hyndman (2015), based on the banded and tapered estimates of

@@ -4,14 +4,21 @@
 \alias{cf_uncertainty}
 \alias{cf_bartlett}
 \alias{cf_lpb}
+\alias{cf_block}
 \title{Uncertainty of correlation function estimates}
 \usage{
 cf_bartlett()
 
 cf_lpb(times = 100)
+
+cf_block(times = 1000, block_size = NULL)
 }
 \arguments{
 \item{times}{The number of bootstrap replicates.}
+
+\item{block_size}{The number of consecutive observations in each block.
+The default (\code{NULL}) is the larger of the smallest seasonal period of the
+data and the cube root of the number of observations (rounded up).}
 }
 \value{
 An uncertainty specification of class \code{cf_uncertainty}.
@@ -43,7 +50,7 @@ Here \eqn{n} is the number of observations after handling missing values.
 \code{cf_bartlett()} only supports the \code{"sample"} estimator and
 \code{type = "correlation"}.
 
-The resampling methods, such as \code{cf_lpb()}, simulate \code{times}
+The resampling methods, \code{cf_lpb()} and \code{cf_block()}, simulate \code{times}
 bootstrap replicates of the series and re-estimate the correlations of
 each replicate with the same estimator and lags, giving a
 \code{\link[distributional:dist_sample]{distributional::dist_sample()}} of the estimates at each lag. The \code{i}th
@@ -62,7 +69,20 @@ and recoloured. It only supports univariate series, so it can't be used
 with \code{CCF()}. The decomposition of the \eqn{n \times n}{n x n} matrix takes
 \eqn{O(n^3)}{O(n^3)} time and \eqn{O(n^2)}{O(n^2)} memory, as does each
 replicate's estimate with the \code{"tapered"} estimator, so it is slow for long
-series (a warning is given for series longer than 2000 observations).
+series (a warning is given for series longer than 2000 observations),
+where \code{cf_block()} is a faster alternative.
+
+\code{cf_block()} is the moving block bootstrap (Künsch, 1989). Each replicate
+joins randomly chosen blocks of \code{block_size} consecutive observations
+(rows, so the two series of \code{CCF()} are resampled together and their
+cross-correlation is kept), truncated to the length of the series. The
+default block size is the larger of the smallest seasonal period of the
+data (from its time interval, such as 12 for monthly data) and
+\eqn{\lceil n^{1/3} \rceil}{ceiling(n^(1/3))}, so that blocks keep the
+dependence within a seasonal cycle. It works with any estimator and
+measure. Since blocks are joined at random, the correlations of resampled
+series are biased towards zero at lags near or beyond the block size, so a
+larger \code{block_size} may be needed for strongly dependent series.
 }
 \examples{
 \dontshow{if (requireNamespace("tsibbledata", quietly = TRUE)) withAutoprint(\{ # examplesIf}
@@ -74,6 +94,10 @@ aus_production \%>\% PACF(Beer, uncertainty = "bartlett")
 # Linear process bootstrap of the tapered estimates
 aus_production \%>\%
   ACF(Beer, estimator = "tapered", uncertainty = cf_lpb(times = 20))
+
+# Moving block bootstrap of the cross-correlations
+aus_production \%>\%
+  CCF(Beer, Tobacco, uncertainty = cf_block(times = 50, block_size = 8))
 \dontshow{\}) # examplesIf}
 }
 \references{
@@ -94,6 +118,9 @@ Time Series Analysis}, 31(6), 471-482.
 Hyndman, R.J. (2015). Discussion of "High-dimensional
 autocovariance matrices and optimal linear prediction". \emph{Electronic
 Journal of Statistics}, 9, 792-796.
+
+Künsch, H. R. (1989). The jackknife and the bootstrap for general
+stationary observations. \emph{The Annals of Statistics}, 17(3), 1217-1241.
 }
 \seealso{
 \code{\link[=ACF]{ACF()}}, \code{\link{acvf_estimators}}

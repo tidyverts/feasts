@@ -386,3 +386,81 @@ test_that("Linear process bootstrap matches forecast::taperedacf()", {
     expect_equal(quantile(cf$pacf, 0.975), unname(fc$upper))
   }
 })
+
+test_that("Moving block bootstrap", {
+  usacc <- tsibble::as_tsibble(USAccDeaths)
+  expect_output(print(cf_block()), "<cf uncertainty: block>")
+  expect_identical(cf_block()$times, 1000L)
+  expect_error(cf_block(block_size = 0), "`block_size` must be")
+  samples <- function(dist) distributional::parameters(dist)$x
+
+  # Replicates are sampled in blocks of consecutive rows, with the default size
+  # being the larger of the seasonal period and the cube root of n.
+  x <- matrix(1:20, ncol = 2)
+  set.seed(1)
+  reps <- cf_block(block_size = 3)$fn(x, 4)
+  expect_length(reps, 4)
+  for (r in reps) {
+    expect_identical(dim(r), dim(x))
+    expect_identical(r[, 2], r[, 1] + 10L)
+    expect_true(all(diff(r[1:3, 1]) == 1))
+  }
+  set.seed(1)
+  starts <- vapply(cf_block()$fn(matrix(1:100), 50, period = 1), function(r) r[1:5], numeric(5))
+  expect_true(all(diff(starts) == 1)) # blocks of ceiling(100^(1/3)) = 5
+  set.seed(1)
+  starts <- vapply(cf_block()$fn(matrix(1:100), 50, period = 12), function(r) r[1:12], numeric(12))
+  expect_true(all(diff(starts) == 1))
+
+  expect_identical(cf_period(usacc), 12)
+  expect_identical(cf_period(dt), 1)
+
+  # All measures, with any estimator
+  for (fn in list(ACF, PACF)) {
+    for (estimator in c("sample", "tapered")) {
+      set.seed(1)
+      cf <- fn(usacc, value, lag_max = 8, estimator = estimator,
+               uncertainty = cf_block(times = 10))
+      measure <- names(cf)[2]
+      expect_identical(names(cf), c("lag", measure, ".estimate"))
+      expect_identical(lengths(samples(cf[[measure]])), rep(10L, 8))
+      expect_equal(cf$.estimate, fn(usacc, value, lag_max = 8, estimator = estimator)[[measure]])
+    }
+  }
+  set.seed(1)
+  cf <- CCF(dt, y, x, lag_max = 3, uncertainty = cf_block(times = 10))
+  expect_identical(names(cf), c("lag", "ccf", ".estimate"))
+  expect_equal(cf$.estimate, CCF(dt, y, x, lag_max = 3)$ccf)
+
+  # The ith value of every lag's sample is from the ith replicate
+  set.seed(42)
+  cf <- CCF(dt, y, x, lag_max = 3, uncertainty = cf_block(times = 5, block_size = 4))
+  set.seed(42)
+  reps <- cf_block(times = 5, block_size = 4)$fn(cbind(dt$y, dt$x), 5)
+  for (i in 1:5) {
+    expect_equal(
+      vapply(samples(cf$ccf), function(s) s[i], numeric(1)),
+      cf_values(reps[[i]], "sample", "ccf", lag_max = 3)$value
+    )
+  }
+
+  # The cross-correlation is kept by resampling rows jointly
+  set.seed(1)
+  z <- tsibble::tsibble(t = 1:200, y = rnorm(200), index = t)
+  z$x <- z$y + rnorm(200, sd = 0.1)
+  cf <- CCF(z, y, x, lag_max = 2, uncertainty = cf_block(times = 50))
+  expect_true(all(quantile(cf$ccf[as.numeric(cf$lag) == 0], 0.025) > 0.9))
+})
+
+test_that("Bootstrap uncertainty of keyed data", {
+  kd <- tsibble::tsibble(
+    k = rep(c("a", "b"), c(40, 30)), t = c(1:40, 1:30), y = rnorm(70),
+    index = t, key = k
+  )
+  set.seed(1)
+  cf <- PACF(kd, y, uncertainty = cf_block(times = 7))
+  plain <- PACF(kd, y)
+  expect_equal(cf$.estimate, plain$pacf)
+  expect_equal(cf$k, plain$k)
+  expect_identical(unique(lengths(distributional::parameters(cf$pacf)$x)), 7L)
+})

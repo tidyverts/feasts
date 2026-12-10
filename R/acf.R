@@ -27,9 +27,9 @@
 #' Optionally, the uncertainty of the estimates can be quantified with the
 #' `uncertainty` argument (see [`cf_uncertainty`]). Analytic methods (such as
 #' `cf_bartlett()`) derive the distribution of each estimate from the
-#' estimated autocovariances, while resampling methods (such as `cf_lpb()`)
-#' bootstrap the prepared series and repeat steps 2 and 3 for each replicate,
-#' so they work with any `estimator`.
+#' estimated autocovariances, while resampling methods (such as `cf_lpb()`
+#' and `cf_block()`) bootstrap the prepared series and repeat steps 2 and 3
+#' for each replicate, so they work with any `estimator`.
 #'
 #' The `"tapered"` estimator implements the ACF and PACF estimates and plots
 #' described in Hyndman (2015), based on the banded and tapered estimates of
@@ -60,8 +60,8 @@
 #' so it can't be used with `CCF()`.
 #' @param uncertainty How the uncertainty of the estimates is quantified, either
 #' `NULL` (the default) for no uncertainty, the name of a method
-#' (`"bartlett"` or `"lpb"`), or a specification created by one of the
-#' [`cf_uncertainty`] methods (such as `cf_lpb(times = 500)`). Not every method
+#' (`"bartlett"`, `"lpb"` or `"block"`), or a specification created by one of the
+#' [`cf_uncertainty`] methods (such as `cf_block(times = 500)`). Not every method
 #' supports every estimator, measure and `type`.
 #' @param na.action function to be called to handle missing values. `na.pass`
 #' can be used with the `"sample"` estimator.
@@ -527,7 +527,7 @@ print.acvf_estimator <- function(x, ...){
 #' `cf_bartlett()` only supports the `"sample"` estimator and
 #' `type = "correlation"`.
 #'
-#' The resampling methods, such as `cf_lpb()`, simulate `times`
+#' The resampling methods, `cf_lpb()` and `cf_block()`, simulate `times`
 #' bootstrap replicates of the series and re-estimate the correlations of
 #' each replicate with the same estimator and lags, giving a
 #' [`distributional::dist_sample()`] of the estimates at each lag. The `i`th
@@ -546,9 +546,25 @@ print.acvf_estimator <- function(x, ...){
 #' with `CCF()`. The decomposition of the \eqn{n \times n}{n x n} matrix takes
 #' \eqn{O(n^3)}{O(n^3)} time and \eqn{O(n^2)}{O(n^2)} memory, as does each
 #' replicate's estimate with the `"tapered"` estimator, so it is slow for long
-#' series (a warning is given for series longer than 2000 observations).
+#' series (a warning is given for series longer than 2000 observations),
+#' where `cf_block()` is a faster alternative.
+#'
+#' `cf_block()` is the moving block bootstrap (Künsch, 1989). Each replicate
+#' joins randomly chosen blocks of `block_size` consecutive observations
+#' (rows, so the two series of `CCF()` are resampled together and their
+#' cross-correlation is kept), truncated to the length of the series. The
+#' default block size is the larger of the smallest seasonal period of the
+#' data (from its time interval, such as 12 for monthly data) and
+#' \eqn{\lceil n^{1/3} \rceil}{ceiling(n^(1/3))}, so that blocks keep the
+#' dependence within a seasonal cycle. It works with any estimator and
+#' measure. Since blocks are joined at random, the correlations of resampled
+#' series are biased towards zero at lags near or beyond the block size, so a
+#' larger `block_size` may be needed for strongly dependent series.
 #'
 #' @param times The number of bootstrap replicates.
+#' @param block_size The number of consecutive observations in each block.
+#' The default (`NULL`) is the larger of the smallest seasonal period of the
+#' data and the cube root of the number of observations (rounded up).
 #'
 #' @return An uncertainty specification of class `cf_uncertainty`.
 #'
@@ -570,6 +586,9 @@ print.acvf_estimator <- function(x, ...){
 #' autocovariance matrices and optimal linear prediction". \emph{Electronic
 #' Journal of Statistics}, 9, 792-796.
 #'
+#' Künsch, H. R. (1989). The jackknife and the bootstrap for general
+#' stationary observations. \emph{The Annals of Statistics}, 17(3), 1217-1241.
+#'
 #' @seealso [`ACF()`], [`acvf_estimators`]
 #'
 #' @examplesIf requireNamespace("tsibbledata", quietly = TRUE)
@@ -581,6 +600,10 @@ print.acvf_estimator <- function(x, ...){
 #' # Linear process bootstrap of the tapered estimates
 #' aus_production %>%
 #'   ACF(Beer, estimator = "tapered", uncertainty = cf_lpb(times = 20))
+#'
+#' # Moving block bootstrap of the cross-correlations
+#' aus_production %>%
+#'   CCF(Beer, Tobacco, uncertainty = cf_block(times = 50, block_size = 8))
 #'
 #' @name cf_uncertainty
 NULL
@@ -628,6 +651,28 @@ cf_lpb <- function(times = 100){
     sims <- L %*% matrix(sample(W, n * times, replace = TRUE), nrow = n, ncol = times) + mean_y
     lapply(seq_len(times), function(i) sims[, i, drop = FALSE])
   }, measures = c("acf", "pacf"), times = times)
+}
+
+#' @rdname cf_uncertainty
+#' @export
+cf_block <- function(times = 1000, block_size = NULL){
+  times <- check_times(times)
+  if(!is.null(block_size) &&
+     (!is.numeric(block_size) || length(block_size) != 1 ||
+      is.na(block_size) || block_size < 1)) {
+    abort("`block_size` must be a positive number or `NULL`.")
+  }
+  new_cf_uncertainty("block", "resample", function(x, times, period = 1){
+    n <- nrow(x)
+    size <- block_size %||% max(round(period), ceiling(n^(1/3)))
+    size <- as.integer(min(round(size), n))
+    n_blocks <- ceiling(n / size)
+    offset <- rep(seq_len(size) - 1L, n_blocks)[seq_len(n)]
+    lapply(seq_len(times), function(i) {
+      start <- sample.int(n - size + 1L, n_blocks, replace = TRUE)
+      x[rep(start, each = size)[seq_len(n)] + offset, , drop = FALSE]
+    })
+  }, times = times)
 }
 
 check_times <- function(times, call = caller_env()){
