@@ -53,7 +53,7 @@ LinkingTo:
 ByteCompile: true
 VignetteBuilder: knitr
 License: GPL-3
-URL: http://feasts.tidyverts.org/, https://github.com/tidyverts/feasts
+URL: https://feasts.tidyverts.org, https://github.com/tidyverts/feasts
 BugReports: https://github.com/tidyverts/feasts/issues
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE, roclets=c('rd', 'collate', 'namespace'))
