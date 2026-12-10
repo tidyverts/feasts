@@ -4,7 +4,7 @@ dt <- tsibble::tsibble(idx = 1:25, y = rnorm(25), x = rnorm(25), index = idx)
 
 test_that("ACF", {
   cf <- ACF(dt, y)
-  expect_identical(
+  expect_equal(
     cf$acf,
     as.numeric(stats::acf(dt$y, plot = FALSE)$acf)[-1]
   )
@@ -23,12 +23,14 @@ test_that("ACF", {
 
 test_that("PACF", {
   cf <- PACF(dt, y)
-  expect_identical(
+  expect_equal(
     cf$pacf,
     as.numeric(stats::pacf(dt$y, plot = FALSE)$acf)
   )
 
-  acf <- ACF(dt, y, type = "part") # Testing also partial matching of "partial"
+  lifecycle::expect_deprecated(
+    acf <- ACF(dt, y, type = "part") # Testing also partial matching of "partial"
+  )
   names(acf) <- c("lag", "pacf") # Overwrite names c("lag", "acf")
   expect_identical(
     as_tsibble(cf),
@@ -50,7 +52,7 @@ test_that("PACF", {
 
 test_that("CCF", {
   cf <- CCF(dt, y, x)
-  expect_identical(
+  expect_equal(
     cf$ccf,
     as.numeric(stats::ccf(dt$x, dt$y, plot = FALSE)$acf)
   )
@@ -105,4 +107,136 @@ test_that("ACF() lags use the time unit of each series", {
   expect_true(all(mixtime::time_is_duration(lag)))
   expect_equal(format(lag[cf$k == "m"][1]), "1 month")
   expect_equal(format(lag[cf$k == "q"][1]), "1 quarter")
+})
+
+test_that("Sample estimator matches stats::acf(), pacf() and ccf()", {
+  series <- list(as.numeric(USAccDeaths), as.numeric(lynx), as.numeric(ldeaths))
+  if (requireNamespace("tsibbledata", quietly = TRUE)) {
+    series <- c(series, list(tsibbledata::aus_production$Beer))
+  }
+  for (x in series) {
+    d <- tsibble::tsibble(t = seq_along(x), y = x, z = sqrt(abs(x)) + seq_along(x), index = t)
+    expect_equal(ACF(d, y)$acf, as.numeric(stats::acf(x, plot = FALSE)$acf)[-1])
+    expect_equal(
+      ACF(d, y, type = "covariance", lag_max = 15)$acf,
+      as.numeric(stats::acf(x, plot = FALSE, type = "covariance", lag.max = 15)$acf)[-1]
+    )
+    expect_equal(
+      ACF(d, y, estimator = acvf_sample(demean = FALSE))$acf,
+      as.numeric(stats::acf(x, plot = FALSE, demean = FALSE)$acf)[-1]
+    )
+    expect_equal(PACF(d, y)$pacf, as.numeric(stats::pacf(x, plot = FALSE)$acf))
+    expect_equal(
+      PACF(d, y, lag_max = 30)$pacf,
+      as.numeric(stats::pacf(x, plot = FALSE, lag.max = 30)$acf)
+    )
+    expect_equal(CCF(d, y, z)$ccf, as.numeric(stats::ccf(d$z, d$y, plot = FALSE)$acf))
+    expect_equal(
+      as.numeric(CCF(d, y, z)$lag),
+      as.numeric(stats::ccf(d$z, d$y, plot = FALSE)$lag)
+    )
+    expect_equal(
+      CCF(d, y, z, type = "covariance", estimator = "sample")$ccf,
+      as.numeric(stats::ccf(d$z, d$y, plot = FALSE, type = "covariance")$acf)
+    )
+  }
+
+  # Lags are limited to one less than the number of observations
+  expect_equal(NROW(ACF(dt, y, lag_max = 100)), 24L)
+  expect_equal(NROW(PACF(dt, y, lag_max = 100)), 24L)
+  expect_equal(NROW(CCF(dt, y, x, lag_max = 100)), 49L)
+
+  # Missing values
+  na <- dt
+  na$y[c(5, 12)] <- NA
+  expect_equal(
+    ACF(na, y, na.action = na.pass)$acf,
+    as.numeric(stats::acf(na$y, plot = FALSE, na.action = na.pass)$acf)[-1]
+  )
+  expect_equal(
+    ACF(na, y)$acf,
+    as.numeric(stats::acf(na$y, plot = FALSE, na.action = na.contiguous)$acf)[-1]
+  )
+})
+
+test_that("Tapered estimator matches the previous implementation", {
+  # Expected values computed with `tapered = TRUE` before the estimators were
+  # refactored (feasts 0.5.0.9000).
+  usacc <- tsibble::as_tsibble(USAccDeaths)
+  lynx <- tsibble::as_tsibble(lynx)
+  expect_equal(ACF(usacc, value, lag_max = 20, estimator = "tapered")$acf, c(
+    0.600050222, 0.3574214482, 0.06241929219, -0.1638953353, -0.2801660528,
+    -0.3759327929, -0.313072438, -0.2413454698, -0.0552532789, 0.176312357,
+    0.3813142962, 0.5138558071, 0.3810510969, 0.1941945943, -0.03742737429,
+    -0.1843384767, -0.2513887251, -0.3035097934, -0.236220836, -0.1850640314
+  ), tolerance = 1e-8)
+  expect_equal(PACF(usacc, value, lag_max = 20, estimator = "tapered")$pacf, c(
+    0.600050222, -0.004123545703, -0.2351223467, -0.1811585088,
+    -0.07679747399, -0.1644790376, 0.005269979308, -0.04420710261,
+    0.1009951131, 0.1947477345, 0.2046973999, 0.1751039342, -0.1342722738,
+    -0.1261150973, -0.09368937849, 0.02210853863, 0.0683021088, -0.008983985121,
+    0.04959404523, -0.04446812533
+  ), tolerance = 1e-8)
+  expect_equal(ACF(lynx, value, lag_max = 20, estimator = acvf_tapered())$acf, c(
+    0.6416369518, 0.2131411658, -0.1831026927, -0.414621244, -0.4782610249,
+    -0.3850893226, -0.1331313254, 0.214517503, 0.476848709, 0.4882767273,
+    0.266356815, -0.03770567288, -0.28947493, -0.4261422126, -0.4373831763,
+    -0.3214749442, -0.08039019046, 0.2112161069, 0.4005967508, 0.379183983
+  ), tolerance = 1e-8)
+  expect_equal(PACF(lynx, value, lag_max = 20, estimator = acvf_tapered())$pacf, c(
+    0.6416369518, -0.3375082943, -0.2867161441, -0.1499530919,
+    -0.1425114792, -0.0835192854, 0.09533680464, 0.2332214724, 0.1615687818,
+    -0.03596515676, -0.1154701229, -0.07280714295, -0.04374005045,
+    -0.05091681986, -0.08433891574, -0.1067656918, -0.04273114202,
+    0.05401797863, 0.05895982104, -0.0146994985
+  ), tolerance = 1e-8)
+
+  # Default lag_max, and covariances from the tapered estimator
+  cf <- ACF(usacc, value, estimator = "tapered")
+  expect_equal(NROW(cf), floor(10 * log10(72)))
+  expect_equal(
+    ACF(usacc, value, estimator = "tapered", type = "covariance")$acf,
+    cf$acf * mean((usacc$value - mean(usacc$value))^2)
+  )
+
+  # Deprecated `tapered` argument
+  lifecycle::expect_deprecated(old <- ACF(usacc, value, lag_max = 10, tapered = TRUE))
+  expect_equal(old, ACF(usacc, value, lag_max = 10, estimator = "tapered"))
+  lifecycle::expect_deprecated(old <- PACF(usacc, value, lag_max = 10, tapered = TRUE))
+  expect_equal(old, PACF(usacc, value, lag_max = 10, estimator = "tapered"))
+
+  # Tapered estimates are univariate
+  expect_error(CCF(dt, y, x, estimator = "tapered"), "univariate")
+})
+
+test_that("Autocovariance estimator specifications", {
+  expect_s3_class(acvf_sample(), "acvf_estimator")
+  expect_s3_class(acvf_tapered(), "acvf_estimator")
+  expect_output(print(acvf_tapered()), "<acvf estimator: tapered>")
+  expect_true(acvf_sample()$multivariate)
+  expect_false(acvf_tapered()$multivariate)
+
+  expect_error(ACF(dt, y, estimator = "nope"), "Unknown `estimator`")
+  expect_error(ACF(dt, y, estimator = 1), "must be a string or a <acvf_estimator>")
+
+  # Deprecated `demean` argument
+  lifecycle::expect_deprecated(old <- ACF(dt, y, demean = FALSE))
+  expect_equal(old, ACF(dt, y, estimator = acvf_sample(demean = FALSE)))
+})
+
+test_that("cf_values() computes correlation functions of numeric matrices", {
+  x <- cbind(dt$y, dt$x)
+  out <- cf_values(x, "sample", "ccf", lag_max = 3)
+  expect_identical(out$lag, -3:3)
+  expect_equal(out$value, as.numeric(stats::ccf(dt$x, dt$y, lag.max = 3, plot = FALSE)$acf))
+  # The full autocovariance array is available, including both autocovariances
+  expect_equal(dim(out$acvf), c(4L, 2L, 2L))
+  expect_equal(
+    out$acvf,
+    stats::acf(x, lag.max = 3, type = "covariance", plot = FALSE)$acf
+  )
+
+  out <- cf_values(dt$y, acvf_sample(), "pacf", lag_max = 4)
+  expect_identical(out$lag, 1:4)
+  expect_equal(out$value, as.numeric(stats::pacf(dt$y, lag.max = 4, plot = FALSE)$acf))
 })

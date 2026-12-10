@@ -12,12 +12,21 @@ ACF(
   ...,
   lag_max = NULL,
   type = c("correlation", "covariance", "partial"),
+  estimator = "sample",
   na.action = na.contiguous,
-  demean = TRUE,
-  tapered = FALSE
+  demean = lifecycle::deprecated(),
+  tapered = lifecycle::deprecated()
 )
 
-PACF(.data, y, ..., lag_max = NULL, na.action = na.contiguous, tapered = FALSE)
+PACF(
+  .data,
+  y,
+  ...,
+  lag_max = NULL,
+  estimator = "sample",
+  na.action = na.contiguous,
+  tapered = lifecycle::deprecated()
+)
 
 CCF(
   .data,
@@ -26,30 +35,40 @@ CCF(
   ...,
   lag_max = NULL,
   type = c("correlation", "covariance"),
+  estimator = "sample",
   na.action = na.contiguous
 )
 }
 \arguments{
 \item{.data}{A tsibble}
 
-\item{...}{The column(s) from the tsibble used to compute the ACF, PACF or CCF.}
+\item{y, x}{The column(s) from the tsibble used to compute the ACF, PACF or
+CCF.}
+
+\item{...}{Deprecated, variables should be passed to \code{y} (and \code{x} for \code{CCF}).}
 
 \item{lag_max}{maximum lag at which to calculate the acf. Default is 10*log10(N/m)
 where N is the number of observations and m the number of series. Will be
 automatically limited to one less than the number of observations in the series.}
 
-\item{type}{character string giving the type of ACF to be computed. Allowed values are \code{"correlation"} (the default), \code{"covariance"} or \code{"partial"}.}
+\item{type}{character string giving the type of ACF to be computed. Allowed
+values are \code{"correlation"} (the default) or \code{"covariance"}. The \code{"partial"}
+type of \code{ACF()} is deprecated, use \code{PACF()} instead.}
 
-\item{na.action}{function to be called to handle missing
-    values. \code{na.pass} can be used.}
+\item{estimator}{The autocovariance estimator, either the name of an
+estimator (\code{"sample"} or \code{"tapered"}) or an estimator specification
+created by one of the \code{\link{acvf_estimators}} (such as
+\code{acvf_sample(demean = FALSE)}). The \code{"tapered"} estimator is univariate,
+so it can't be used with \code{CCF()}.}
 
-\item{demean}{logical.  Should the covariances be about the sample
-    means?}
+\item{na.action}{function to be called to handle missing values. \code{na.pass}
+can be used with the \code{"sample"} estimator.}
 
-\item{tapered}{Produces banded and tapered estimates of the (partial) autocorrelation.}
+\item{demean}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use
+\code{estimator = acvf_sample(demean = FALSE)} instead.}
 
-\item{x, y}{a univariate or multivariate (not \code{ccf}) numeric time
-    series object or a numeric vector or matrix, or an \code{"acf"} object.}
+\item{tapered}{\ifelse{html}{\href{https://lifecycle.r-lib.org/articles/stages.html#deprecated}{\figure{lifecycle-deprecated.svg}{options: alt='[Deprecated]'}}}{\strong{[Deprecated]}} Use
+\code{estimator = "tapered"} instead.}
 }
 \value{
 The \code{ACF}, \code{PACF} and \code{CCF} functions return objects
@@ -68,6 +87,24 @@ The functions improve the \code{\link[stats:acf]{stats::acf()}}, \code{\link[sta
 the exact correlation at lag 0 when \code{type=="correlation"} and
 the horizontal axes show lags in time units rather than seasonal units.
 
+Each function computes its estimates for each series in three steps:
+\enumerate{
+\item The selected column(s) are prepared, and missing values are handled with
+\code{na.action}.
+\item The autocovariances (and cross-covariances for \code{CCF}) are estimated up to
+\code{lag_max} with the \code{estimator} (see \code{\link{acvf_estimators}}). The default
+\code{"sample"} estimator gives the same results as \code{\link[stats:acf]{stats::acf()}},
+\code{\link[stats:pacf]{stats::pacf()}} and \code{\link[stats:ccf]{stats::ccf()}}.
+\item The autocovariances are converted to the measure computed by the
+function: the autocorrelations or autocovariances (\code{ACF}), the partial
+autocorrelations from the Durbin-Levinson recursions (\code{PACF}), or the
+cross-correlations or cross-covariances (\code{CCF}).
+}
+
+The \code{"tapered"} estimator implements the ACF and PACF estimates and plots
+described in Hyndman (2015), based on the banded and tapered estimates of
+autocovariance proposed by McMurry and Politis (2010).
+
 Note that the argument order of \code{CCF} is \verb{y, x}, which is the reverse of
 \code{\link[stats:ccf]{stats::ccf()}}'s \verb{x, y}. As a result, \code{CCF(data, a, b)} matches
 \code{stats::ccf(data$b, data$a)}. The value at lag k estimates the correlation
@@ -85,6 +122,9 @@ library(dplyr)
 vic_elec \%>\% ACF(Temperature)
 
 vic_elec \%>\% ACF(Temperature) \%>\% autoplot()
+
+# Banded and tapered estimates of the autocorrelation
+vic_elec \%>\% ACF(Temperature, estimator = "tapered")
 \dontshow{\}) # examplesIf}
 \dontshow{if (requireNamespace("tsibbledata", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 vic_elec \%>\% PACF(Temperature)
@@ -112,7 +152,8 @@ autocovariance matrices and the linear process bootstrap. \emph{Journal of
 Time Series Analysis}, 31(6), 471-482.
 }
 \seealso{
-\code{\link[stats:acf]{stats::acf()}}, \code{\link[stats:pacf]{stats::pacf()}}, \code{\link[stats:ccf]{stats::ccf()}}
+\code{\link{acvf_estimators}}, \code{\link[stats:acf]{stats::acf()}}, \code{\link[stats:pacf]{stats::pacf()}},
+\code{\link[stats:ccf]{stats::ccf()}}
 }
 \author{
 Mitchell O'Hara-Wild and Rob J Hyndman

@@ -71,6 +71,15 @@ the times and durations returned by feasts.
 * `X_13ARIMA_SEATS()` keeps the input index class in its components.
 * Added `glance()` for `STL()` models, showing the loess window sizes used
   (#154).
+* `ACF()`, `PACF()` and `CCF()` now share one implementation with a choice of
+  autocovariance `estimator`, given by name (`"sample"` or `"tapered"`) or with
+  `acvf_sample()` and `acvf_tapered()`. The partial autocorrelations of every
+  estimator are computed with the Durbin-Levinson recursions, and the tapered
+  estimator now respects `ACF(type = "covariance")`.
+  * The `tapered` argument is deprecated in favour of `estimator = "tapered"`.
+  * The `demean` argument of `ACF()` is deprecated in favour of
+    `estimator = acvf_sample(demean = )`.
+  * `ACF(type = "partial")` is deprecated in favour of `PACF()`.
 
 ## Bug fixes
 
