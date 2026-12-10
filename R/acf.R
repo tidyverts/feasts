@@ -27,9 +27,9 @@
 #' Optionally, the uncertainty of the estimates can be quantified with the
 #' `uncertainty` argument (see [`cf_uncertainty`]). Analytic methods (such as
 #' `cf_bartlett()`) derive the distribution of each estimate from the
-#' estimated autocovariances, while resampling methods bootstrap the prepared
-#' series and repeat steps 2 and 3 for each replicate, so they work with any
-#' `estimator`.
+#' estimated autocovariances, while resampling methods (such as `cf_lpb()`)
+#' bootstrap the prepared series and repeat steps 2 and 3 for each replicate,
+#' so they work with any `estimator`.
 #'
 #' The `"tapered"` estimator implements the ACF and PACF estimates and plots
 #' described in Hyndman (2015), based on the banded and tapered estimates of
@@ -60,8 +60,8 @@
 #' so it can't be used with `CCF()`.
 #' @param uncertainty How the uncertainty of the estimates is quantified, either
 #' `NULL` (the default) for no uncertainty, the name of a method
-#' (`"bartlett"`), or a specification created by one of the
-#' [`cf_uncertainty`] methods (such as `cf_bartlett()`). Not every method
+#' (`"bartlett"` or `"lpb"`), or a specification created by one of the
+#' [`cf_uncertainty`] methods (such as `cf_lpb(times = 500)`). Not every method
 #' supports every estimator, measure and `type`.
 #' @param na.action function to be called to handle missing values. `na.pass`
 #' can be used with the `"sample"` estimator.
@@ -527,6 +527,29 @@ print.acvf_estimator <- function(x, ...){
 #' `cf_bartlett()` only supports the `"sample"` estimator and
 #' `type = "correlation"`.
 #'
+#' The resampling methods, such as `cf_lpb()`, simulate `times`
+#' bootstrap replicates of the series and re-estimate the correlations of
+#' each replicate with the same estimator and lags, giving a
+#' [`distributional::dist_sample()`] of the estimates at each lag. The `i`th
+#' value of every lag's sample is from the same replicate, so the joint
+#' distribution of the estimates across lags is kept (e.g. for simultaneous
+#' intervals). Random numbers are drawn from R's random number generator, so
+#' use [`set.seed()`] for reproducible results. Note that the bootstrap
+#' distributions are not necessarily centred on the estimates.
+#'
+#' `cf_lpb()` is the linear process bootstrap of McMurry and Politis (2010),
+#' as used by `forecast::taperedacf()` (Hyndman, 2015). The demeaned series
+#' is whitened with the Cholesky factor of the \eqn{n \times n}{n x n}
+#' autocorrelation matrix from the banded and tapered estimator (see
+#' [`acvf_tapered()`]), and the whitened values are resampled with replacement
+#' and recoloured. It only supports univariate series, so it can't be used
+#' with `CCF()`. The decomposition of the \eqn{n \times n}{n x n} matrix takes
+#' \eqn{O(n^3)}{O(n^3)} time and \eqn{O(n^2)}{O(n^2)} memory, as does each
+#' replicate's estimate with the `"tapered"` estimator, so it is slow for long
+#' series (a warning is given for series longer than 2000 observations).
+#'
+#' @param times The number of bootstrap replicates.
+#'
 #' @return An uncertainty specification of class `cf_uncertainty`.
 #'
 #' @references Bartlett, M. S. (1946). On the theoretical specification and
@@ -539,6 +562,14 @@ print.acvf_estimator <- function(x, ...){
 #' Quenouille, M. H. (1949). Approximate tests of correlation in time-series.
 #' \emph{Journal of the Royal Statistical Society: Series B}, 11(1), 68-84.
 #'
+#' McMurry, T. L., & Politis, D. N. (2010). Banded and tapered estimates for
+#' autocovariance matrices and the linear process bootstrap. \emph{Journal of
+#' Time Series Analysis}, 31(6), 471-482.
+#'
+#' Hyndman, R.J. (2015). Discussion of "High-dimensional
+#' autocovariance matrices and optimal linear prediction". \emph{Electronic
+#' Journal of Statistics}, 9, 792-796.
+#'
 #' @seealso [`ACF()`], [`acvf_estimators`]
 #'
 #' @examplesIf requireNamespace("tsibbledata", quietly = TRUE)
@@ -546,6 +577,10 @@ print.acvf_estimator <- function(x, ...){
 #'
 #' aus_production %>% ACF(Beer, uncertainty = cf_bartlett())
 #' aus_production %>% PACF(Beer, uncertainty = "bartlett")
+#'
+#' # Linear process bootstrap of the tapered estimates
+#' aus_production %>%
+#'   ACF(Beer, estimator = "tapered", uncertainty = cf_lpb(times = 20))
 #'
 #' @name cf_uncertainty
 NULL
@@ -568,6 +603,39 @@ cf_bartlett <- function(){
     )
     distributional::dist_normal(values$value, se)
   }, estimators = "sample", types = "correlation")
+}
+
+#' @rdname cf_uncertainty
+#' @export
+cf_lpb <- function(times = 100){
+  times <- check_times(times)
+  new_cf_uncertainty("lpb", "resample", function(x, times, period = 1){
+    y <- x[, 1]
+    n <- length(y)
+    if(n > 2000) {
+      warn(c(
+        sprintf("The linear process bootstrap of %i observations may be slow and use a lot of memory, as it decomposes an %i x %i matrix.", n, n, n),
+        i = "`cf_block()` is a faster alternative for long series."
+      ))
+    }
+    # As forecast:::lpb(), using the tapered autocorrelations of forecast::wacf()
+    mean_y <- mean(y)
+    y <- y - mean_y
+    gamma <- tacf(y)
+    gamma[1] <- 1
+    L <- t(chol(stats::toeplitz(gamma)))
+    W <- forwardsolve(L, y)
+    sims <- L %*% matrix(sample(W, n * times, replace = TRUE), nrow = n, ncol = times) + mean_y
+    lapply(seq_len(times), function(i) sims[, i, drop = FALSE])
+  }, measures = c("acf", "pacf"), times = times)
+}
+
+check_times <- function(times, call = caller_env()){
+  if(!is.numeric(times) || length(times) != 1 || is.na(times) || times < 1 ||
+     times != round(times)) {
+    abort("`times` must be a positive whole number.", call = call)
+  }
+  as.integer(times)
 }
 
 # An uncertainty method `name` of `kind`:
@@ -792,21 +860,18 @@ tacf <- function(x) {
   # Construct covariance matrix
   gamma <- acf
   s <- length(gamma)
-  Gamma <- matrix(1, s, s)
-  d <- row(Gamma) - col(Gamma)
-  for (i in 1:(s - 1))
-    Gamma[d == i | d == (-i)] <- gamma[i + 1]
+  Gamma <- stats::toeplitz(gamma)
+  diag(Gamma) <- 1
   # Compute eigenvalue decomposition
-  ei <- eigen(Gamma)
+  ei <- eigen(Gamma, symmetric = TRUE)
   # Shrink eigenvalues
   d <- pmax(ei$values, 20 / length(x))
   # Construct new covariance matrix
-  Gamma2 <- ei$vectors %*% diag(d) %*% t(ei$vectors)
+  Gamma2 <- (ei$vectors * rep(d, each = s)) %*% t(ei$vectors)
   Gamma2 <- Gamma2 / mean(d)
-  # Estimate new ACF
-  d <- row(Gamma2) - col(Gamma2)
-  for (i in 2:s)
-    gamma[i] <- mean(Gamma2[d == (i - 1)])
+  # Estimate new ACF from the mean of each (lower) diagonal
+  for (i in seq_len(s - 1L))
+    gamma[i + 1L] <- mean(Gamma2[cbind((i + 1L):s, seq_len(s - i))])
 
   ############### end of shrinkage
   gamma

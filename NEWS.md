@@ -81,11 +81,14 @@ the times and durations returned by feasts.
     `estimator = acvf_sample(demean = )`.
   * `ACF(type = "partial")` is deprecated in favour of `PACF()`.
 * `ACF()`, `PACF()` and `CCF()` gain an `uncertainty` argument to quantify the
-  uncertainty of the estimates, given by name or with `cf_bartlett()`. The
-  correlations are then returned as distributions, with the point estimates in
-  the `.estimate` column (#152).
+  uncertainty of the estimates, given by name or with `cf_bartlett()` or
+  `cf_lpb()`. The correlations are then returned as distributions, with the
+  point estimates in the `.estimate` column (#152).
   * `cf_bartlett()` gives normal distributions with standard errors from
     Bartlett's formula (ACF and CCF) or Quenouille's (PACF).
+  * `cf_lpb()` is the linear process bootstrap of McMurry and Politis (2010),
+    matching the intervals of `forecast::taperedacf()` with the `"tapered"`
+    estimator.
 
 ## Bug fixes
 

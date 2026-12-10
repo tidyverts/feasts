@@ -338,3 +338,51 @@ test_that("Uncertainty of keyed data", {
     sqrt(cumsum(c(1, 2 * plain$acf[plain$k == "b"]^2)) / 30)[seq_len(sum(plain$k == "b"))]
   )
 })
+
+test_that("Linear process bootstrap", {
+  usacc <- tsibble::as_tsibble(USAccDeaths)
+  expect_s3_class(cf_lpb(), "cf_uncertainty")
+  expect_output(print(cf_lpb()), "<cf uncertainty: lpb>")
+  expect_identical(cf_lpb()$times, 100L)
+  expect_error(cf_lpb(times = 0), "positive whole number")
+
+  set.seed(1)
+  cf <- ACF(usacc, value, lag_max = 10, uncertainty = cf_lpb(times = 20))
+  expect_identical(names(cf), c("lag", "acf", ".estimate"))
+  expect_s3_class(cf$acf, "distribution")
+  expect_identical(lengths(distributional::parameters(cf$acf)$x), rep(20L, 10))
+  expect_equal(cf$.estimate, ACF(usacc, value, lag_max = 10)$acf)
+
+  # Respects the RNG, and works with PACF() and any estimator
+  set.seed(1)
+  expect_equal(ACF(usacc, value, lag_max = 10, uncertainty = cf_lpb(times = 20)), cf)
+  set.seed(1)
+  cf <- PACF(usacc, value, lag_max = 5, estimator = "tapered", uncertainty = "lpb")
+  expect_identical(lengths(distributional::parameters(cf$pacf)$x), rep(100L, 5))
+
+  # Univariate only
+  expect_error(CCF(dt, y, x, uncertainty = "lpb"), "only supports univariate series")
+})
+
+test_that("Linear process bootstrap matches forecast::taperedacf()", {
+  skip_if_not_installed("forecast")
+  for (x in list(USAccDeaths, lynx)) {
+    d <- tsibble::as_tsibble(x)
+    set.seed(2024)
+    cf <- ACF(d, value, lag_max = 20, estimator = "tapered",
+              uncertainty = cf_lpb(times = 100))
+    set.seed(2024)
+    fc <- forecast::taperedacf(x, lag.max = 20, plot = FALSE, nsim = 100)
+    expect_equal(cf$.estimate, unname(fc$z))
+    expect_equal(quantile(cf$acf, 0.025), unname(fc$lower))
+    expect_equal(quantile(cf$acf, 0.975), unname(fc$upper))
+
+    set.seed(2024)
+    cf <- PACF(d, value, lag_max = 20, estimator = "tapered", uncertainty = "lpb")
+    set.seed(2024)
+    fc <- forecast::taperedpacf(x, lag.max = 20, plot = FALSE, nsim = 100)
+    expect_equal(cf$.estimate, unname(fc$z))
+    expect_equal(quantile(cf$pacf, 0.025), unname(fc$lower))
+    expect_equal(quantile(cf$pacf, 0.975), unname(fc$upper))
+  }
+})

@@ -3,9 +3,15 @@
 \name{cf_uncertainty}
 \alias{cf_uncertainty}
 \alias{cf_bartlett}
+\alias{cf_lpb}
 \title{Uncertainty of correlation function estimates}
 \usage{
 cf_bartlett()
+
+cf_lpb(times = 100)
+}
+\arguments{
+\item{times}{The number of bootstrap replicates.}
 }
 \value{
 An uncertainty specification of class \code{cf_uncertainty}.
@@ -36,6 +42,27 @@ reason to prewhiten the series before computing their cross-correlations.
 Here \eqn{n} is the number of observations after handling missing values.
 \code{cf_bartlett()} only supports the \code{"sample"} estimator and
 \code{type = "correlation"}.
+
+The resampling methods, such as \code{cf_lpb()}, simulate \code{times}
+bootstrap replicates of the series and re-estimate the correlations of
+each replicate with the same estimator and lags, giving a
+\code{\link[distributional:dist_sample]{distributional::dist_sample()}} of the estimates at each lag. The \code{i}th
+value of every lag's sample is from the same replicate, so the joint
+distribution of the estimates across lags is kept (e.g. for simultaneous
+intervals). Random numbers are drawn from R's random number generator, so
+use \code{\link[=set.seed]{set.seed()}} for reproducible results. Note that the bootstrap
+distributions are not necessarily centred on the estimates.
+
+\code{cf_lpb()} is the linear process bootstrap of McMurry and Politis (2010),
+as used by \code{forecast::taperedacf()} (Hyndman, 2015). The demeaned series
+is whitened with the Cholesky factor of the \eqn{n \times n}{n x n}
+autocorrelation matrix from the banded and tapered estimator (see
+\code{\link[=acvf_tapered]{acvf_tapered()}}), and the whitened values are resampled with replacement
+and recoloured. It only supports univariate series, so it can't be used
+with \code{CCF()}. The decomposition of the \eqn{n \times n}{n x n} matrix takes
+\eqn{O(n^3)}{O(n^3)} time and \eqn{O(n^2)}{O(n^2)} memory, as does each
+replicate's estimate with the \code{"tapered"} estimator, so it is slow for long
+series (a warning is given for series longer than 2000 observations).
 }
 \examples{
 \dontshow{if (requireNamespace("tsibbledata", quietly = TRUE)) withAutoprint(\{ # examplesIf}
@@ -43,6 +70,10 @@ library(tsibbledata)
 
 aus_production \%>\% ACF(Beer, uncertainty = cf_bartlett())
 aus_production \%>\% PACF(Beer, uncertainty = "bartlett")
+
+# Linear process bootstrap of the tapered estimates
+aus_production \%>\%
+  ACF(Beer, estimator = "tapered", uncertainty = cf_lpb(times = 20))
 \dontshow{\}) # examplesIf}
 }
 \references{
@@ -55,6 +86,14 @@ Cambridge University Press.
 
 Quenouille, M. H. (1949). Approximate tests of correlation in time-series.
 \emph{Journal of the Royal Statistical Society: Series B}, 11(1), 68-84.
+
+McMurry, T. L., & Politis, D. N. (2010). Banded and tapered estimates for
+autocovariance matrices and the linear process bootstrap. \emph{Journal of
+Time Series Analysis}, 31(6), 471-482.
+
+Hyndman, R.J. (2015). Discussion of "High-dimensional
+autocovariance matrices and optimal linear prediction". \emph{Electronic
+Journal of Statistics}, 9, 792-796.
 }
 \seealso{
 \code{\link[=ACF]{ACF()}}, \code{\link{acvf_estimators}}
