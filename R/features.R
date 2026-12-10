@@ -115,7 +115,8 @@ feat_stl <- function(x, .period, s.window = 11, .index = NULL, ...){
   seasonal_trough <- map(seasonal_extrema, function(pos) pos[2L])
   names(seasonal_trough) <- sprintf("seasonal_trough_%s", names(seasonalities))
 
-  acf_resid <- stats::acf(remainder, lag.max = max(c(10, .period)),
+  # Only the first 10 lags are used (acf() takes time proportional to lag.max)
+  acf_resid <- stats::acf(remainder, lag.max = 10L,
                      plot = FALSE, na.action = stats::na.pass ,...)$acf
 
   feature_result(c(
