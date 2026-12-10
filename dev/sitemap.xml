@@ -7,6 +7,8 @@
 <url><loc>https://feasts.tidyverts.org/reference/ACF.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/STL.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/X_13ARIMA_SEATS.html</loc></url>
+<url><loc>https://feasts.tidyverts.org/reference/acvf_estimators.html</loc></url>
+<url><loc>https://feasts.tidyverts.org/reference/cf_uncertainty.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/classical_decomposition.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/coef_hurst.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/cointegration_johansen.html</loc></url>
@@ -18,6 +20,7 @@
 <url><loc>https://feasts.tidyverts.org/reference/feat_spectral.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/feat_stl.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/generate.stl_decomposition.html</loc></url>
+<url><loc>https://feasts.tidyverts.org/reference/glance.stl_decomposition.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/guerrero.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/index.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/longest_flat_spot.html</loc></url>
@@ -26,6 +29,7 @@
 <url><loc>https://feasts.tidyverts.org/reference/reexports.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/shift_level_max.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/stat_arch_lm.html</loc></url>
+<url><loc>https://feasts.tidyverts.org/reference/tidy.stl_decomposition.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/tile_features.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/unitroot.html</loc></url>
 <url><loc>https://feasts.tidyverts.org/reference/unitroot_ndiffs.html</loc></url>

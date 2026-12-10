@@ -76,12 +76,51 @@
 <li>
 <code><a href="../reference/feat_stl.html">feat_stl()</a></code> seasonal peaks and troughs are now always <a href="https://pkg.mitchelloharawild.com/mixtime/" class="external-link">mixtime</a> cyclical times (e.g. the month of the year) rather than integers.</li>
 <li>
-<code><a href="../reference/shift_level_max.html">shift_level_max()</a></code>, <code><a href="../reference/shift_level_max.html">shift_var_max()</a></code> and <code><a href="../reference/shift_level_max.html">shift_kl_max()</a></code> now return the time of the shift in the class of the time index (e.g. a <code>Date</code>), rather than an integer position.</li>
+<code><a href="../reference/shift_level_max.html">shift_level_max()</a></code>, <code><a href="../reference/shift_level_max.html">shift_var_max()</a></code> and <code><a href="../reference/shift_level_max.html">shift_kl_max()</a></code> now return the time of the shift in the class of the time index (e.g. a <code>Date</code>), rather than an integer position. <code><a href="../reference/shift_level_max.html">shift_level_max()</a></code> now returns a signed level shift (negative for a decrease in level) rather than its absolute value; the shift with the largest magnitude is still selected (<a href="https://github.com/tidyverts/feasts/issues/142" class="external-link">#142</a>).</li>
+<li>
+<code><a href="../reference/STL.html">STL()</a></code> now uses its own compiled implementation of STL rather than <code><a href="https://rdrr.io/r/stats/stl.html" class="external-link">stats::stl()</a></code>, generalised to any number of seasonal components (<a href="https://github.com/tidyverts/feasts/issues/62" class="external-link">#62</a>).
+<ul><li>Non-seasonal series now have their trend estimated with STL’s loess smoother (and robustness weights) instead of <code><a href="https://rdrr.io/r/stats/supsmu.html" class="external-link">stats::supsmu()</a></code>, so <code>trend()</code> options are respected (<a href="https://github.com/tidyverts/feasts/issues/146" class="external-link">#146</a>). This also changes <code><a href="../reference/feat_stl.html">feat_stl()</a></code> for non-seasonal series. The default trend window is a tenth of the series length.</li>
+<li>Multiple seasonal components are now estimated jointly with the trend by backfitting within STL’s inner loop, rather than by repeatedly calling <code><a href="https://rdrr.io/r/stats/stl.html" class="external-link">stats::stl()</a></code> as in MSTL (Bandara, Hyndman and Bergmeir, 2025). By default this takes at most 3 inner iterations (1 per robustness iteration for <code>robust = TRUE</code>), as in simulations of the data generating processes of that paper this was as accurate as iterating to convergence where the components are well identified (about 5-7% lower error than MSTL with deterministic seasonality, and 20-40% lower with outliers), and much more accurate where they are not, such as yearly seasonality observed for a few years (iterating to convergence was 7-11% worse than MSTL and much slower). Any fixed pattern that a longer seasonal period shares with a shorter one (e.g. a daily pattern within a weekly period) belongs to the shorter period’s component, so the decomposition is unique. <code>iterations</code> now sets the number of inner loop iterations, and <code>tol</code> iterates until the components converge. The differences from MSTL are documented in <code><a href="../reference/STL.html">?STL</a></code>, and the simulations are in <code>bench/stl-multiple-seasonality.R</code>.</li>
+<li>Periodic seasonality is estimated within the decomposition, so the seasonal component is exactly periodic and consistent with the trend.</li>
+<li>Robust decompositions use an exact median for the robustness weights, which <code><a href="https://rdrr.io/r/stats/stl.html" class="external-link">stats::stl()</a></code> sometimes computes incorrectly.</li>
+<li>Single seasonal decompositions are otherwise identical to <code><a href="https://rdrr.io/r/stats/stl.html" class="external-link">stats::stl()</a></code>, and the decomposition is faster.</li>
+</ul></li>
 </ul></div>
 <div class="section level3">
 <h3 id="improvements-development-version">Improvements<a class="anchor" aria-label="anchor" href="#improvements-development-version"></a></h3>
-<ul><li>
+<ul><li>Added a <code><a href="https://generics.r-lib.org/reference/forecast.html" class="external-link">forecast()</a></code> method for <code><a href="../reference/X_13ARIMA_SEATS.html">X_13ARIMA_SEATS()</a></code>, giving the regARIMA model’s forecasts as distributions. The forecasts are produced when the model is estimated, so the horizon is limited by <code>forecast(maxlead = ...)</code>. Prior adjustments (such as the leap year adjustment of log transformed series) are included, so the intervals match those of X-13ARIMA-SEATS. Only log and untransformed models are currently supported (<a href="https://github.com/tidyverts/feasts/issues/151" class="external-link">#151</a>).</li>
+<li>
+<code><a href="../reference/STL.html">STL()</a></code> can now include regressors (with <code>xreg()</code>, or as other terms in the formula), whose effects are estimated jointly with the trend and seasonal components and are given as components of the decomposition. Their coefficients are shown with <code><a href="https://generics.r-lib.org/reference/tidy.html" class="external-link">tidy()</a></code>. Coefficients are constant by default, or vary smoothly over time (estimated by loess) with the <code>window</code> and <code>degree</code> options of <code>xreg()</code>.</li>
+<li>Fixed <code><a href="https://generics.r-lib.org/reference/generate.html" class="external-link">generate()</a></code> for non-seasonal <code><a href="../reference/STL.html">STL()</a></code> decompositions giving a warning and bootstrapping with shorter blocks than intended.</li>
+<li>Seasonal periods can be given as mixtime time units, such as <code>mixtime::cal_gregorian$year(1L)</code> (requires the development version of <a href="https://fabletools.tidyverts.org/" class="external-link">fabletools</a>).</li>
+<li>
+<code><a href="../reference/STL.html">STL()</a></code> windows can be mixtime durations or time units, such as <code>trend(window = mixtime::years(2L))</code>. Windows for the trend, low-pass filter and regressors are converted to observations, and seasonal windows to the number of seasonal cycles (requires the development version of <a href="https://fabletools.tidyverts.org/" class="external-link">fabletools</a>).</li>
+<li>
 <code><a href="../reference/X_13ARIMA_SEATS.html">X_13ARIMA_SEATS()</a></code> keeps the input index class in its components.</li>
+<li>Added <code><a href="https://generics.r-lib.org/reference/glance.html" class="external-link">glance()</a></code> for <code><a href="../reference/STL.html">STL()</a></code> models, showing the loess window sizes used (<a href="https://github.com/tidyverts/feasts/issues/154" class="external-link">#154</a>).</li>
+<li>
+<code><a href="../reference/ACF.html">ACF()</a></code>, <code><a href="../reference/ACF.html">PACF()</a></code> and <code><a href="../reference/ACF.html">CCF()</a></code> now share one implementation with a choice of autocovariance <code>estimator</code>, given by name (<code>"sample"</code> or <code>"tapered"</code>) or with <code><a href="../reference/acvf_estimators.html">acvf_sample()</a></code> and <code><a href="../reference/acvf_estimators.html">acvf_tapered()</a></code>. The partial autocorrelations of every estimator are computed with the Durbin-Levinson recursions, and the tapered estimator now respects <code>ACF(type = "covariance")</code>.
+<ul><li>The <code>tapered</code> argument is deprecated in favour of <code>estimator = "tapered"</code>.</li>
+<li>The <code>demean</code> argument of <code><a href="../reference/ACF.html">ACF()</a></code> is deprecated in favour of <code>estimator = acvf_sample(demean = )</code>.</li>
+<li>
+<code>ACF(type = "partial")</code> is deprecated in favour of <code><a href="../reference/ACF.html">PACF()</a></code>.</li>
+</ul></li>
+<li>
+<code><a href="../reference/ACF.html">ACF()</a></code>, <code><a href="../reference/ACF.html">PACF()</a></code> and <code><a href="../reference/ACF.html">CCF()</a></code> gain an <code>uncertainty</code> argument to quantify the uncertainty of the estimates, given by name or with <code><a href="../reference/cf_uncertainty.html">cf_bartlett()</a></code>, <code><a href="../reference/cf_uncertainty.html">cf_lpb()</a></code> or <code><a href="../reference/cf_uncertainty.html">cf_block()</a></code>. The correlations are then returned as distributions, with the point estimates in the <code>.estimate</code> column (<a href="https://github.com/tidyverts/feasts/issues/152" class="external-link">#152</a>). Bootstrap distributions keep the order of their replicates across lags.
+<ul><li>
+<code><a href="../reference/cf_uncertainty.html">cf_bartlett()</a></code> gives normal distributions with standard errors from Bartlett’s formula (ACF and CCF) or Quenouille’s (PACF).</li>
+<li>
+<code><a href="../reference/cf_uncertainty.html">cf_lpb()</a></code> is the linear process bootstrap of McMurry and Politis (2010), matching the intervals of <code><a href="https://pkg.robjhyndman.com/forecast/reference/Acf.html" class="external-link">forecast::taperedacf()</a></code> with the <code>"tapered"</code> estimator.</li>
+<li>
+<code><a href="../reference/cf_uncertainty.html">cf_block()</a></code> is a moving block bootstrap, which supports any estimator and <code><a href="../reference/ACF.html">CCF()</a></code>.</li>
+</ul></li>
+</ul></div>
+<div class="section level3">
+<h3 id="bug-fixes-development-version">Bug fixes<a class="anchor" aria-label="anchor" href="#bug-fixes-development-version"></a></h3>
+<ul><li>Fixed <code><a href="../reference/STL.html">STL()</a></code> failing for series with exactly two seasonal periods of observations. Like shorter series, they are now decomposed without that seasonality, with a warning if its period was specified in <code>season()</code>.</li>
+<li>Fixed <code><a href="../reference/STL.html">STL()</a></code> with periodic seasonality leaving seasonal patterns in the remainder when the seasonal period is not an integer (<a href="https://github.com/tidyverts/feasts/issues/155" class="external-link">#155</a>).</li>
+<li>Fixed the <code>iterations</code> argument of <code><a href="../reference/STL.html">STL()</a></code> being ignored.</li>
+<li>Fixed default seasonal windows in <code><a href="../reference/STL.html">STL()</a></code> not increasing with the seasonal period for three or more seasonal patterns.</li>
 </ul></div>
 </div>
     <div class="section level2">

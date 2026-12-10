@@ -87,12 +87,23 @@ from a tsibble.</p>
 <span>  <span class="va">...</span>,</span>
 <span>  lag_max <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"correlation"</span>, <span class="st">"covariance"</span>, <span class="st">"partial"</span><span class="op">)</span>,</span>
+<span>  estimator <span class="op">=</span> <span class="st">"sample"</span>,</span>
+<span>  uncertainty <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  na.action <span class="op">=</span> <span class="va">na.contiguous</span>,</span>
-<span>  demean <span class="op">=</span> <span class="cn">TRUE</span>,</span>
-<span>  tapered <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  demean <span class="op">=</span> <span class="fu">lifecycle</span><span class="fu">::</span><span class="fu"><a href="https://lifecycle.r-lib.org/reference/deprecated.html" class="external-link">deprecated</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  tapered <span class="op">=</span> <span class="fu">lifecycle</span><span class="fu">::</span><span class="fu"><a href="https://lifecycle.r-lib.org/reference/deprecated.html" class="external-link">deprecated</a></span><span class="op">(</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span></span>
-<span><span class="fu">PACF</span><span class="op">(</span><span class="va">.data</span>, <span class="va">y</span>, <span class="va">...</span>, lag_max <span class="op">=</span> <span class="cn">NULL</span>, na.action <span class="op">=</span> <span class="va">na.contiguous</span>, tapered <span class="op">=</span> <span class="cn">FALSE</span><span class="op">)</span></span>
+<span><span class="fu">PACF</span><span class="op">(</span></span>
+<span>  <span class="va">.data</span>,</span>
+<span>  <span class="va">y</span>,</span>
+<span>  <span class="va">...</span>,</span>
+<span>  lag_max <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  estimator <span class="op">=</span> <span class="st">"sample"</span>,</span>
+<span>  uncertainty <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  na.action <span class="op">=</span> <span class="va">na.contiguous</span>,</span>
+<span>  tapered <span class="op">=</span> <span class="fu">lifecycle</span><span class="fu">::</span><span class="fu"><a href="https://lifecycle.r-lib.org/reference/deprecated.html" class="external-link">deprecated</a></span><span class="op">(</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">CCF</span><span class="op">(</span></span>
 <span>  <span class="va">.data</span>,</span>
@@ -101,6 +112,8 @@ from a tsibble.</p>
 <span>  <span class="va">...</span>,</span>
 <span>  lag_max <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  type <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"correlation"</span>, <span class="st">"covariance"</span><span class="op">)</span>,</span>
+<span>  estimator <span class="op">=</span> <span class="st">"sample"</span>,</span>
+<span>  uncertainty <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  na.action <span class="op">=</span> <span class="va">na.contiguous</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
@@ -113,8 +126,13 @@ from a tsibble.</p>
 <dd><p>A tsibble</p></dd>
 
 
+<dt id="arg-y-x">y, x<a class="anchor" aria-label="anchor" href="#arg-y-x"></a></dt>
+<dd><p>The column(s) from the tsibble used to compute the ACF, PACF or
+CCF.</p></dd>
+
+
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
-<dd><p>The column(s) from the tsibble used to compute the ACF, PACF or CCF.</p></dd>
+<dd><p>Deprecated, variables should be passed to <code>y</code> (and <code>x</code> for <code>CCF</code>).</p></dd>
 
 
 <dt id="arg-lag-max">lag_max<a class="anchor" aria-label="anchor" href="#arg-lag-max"></a></dt>
@@ -124,32 +142,54 @@ automatically limited to one less than the number of observations in the series.
 
 
 <dt id="arg-type">type<a class="anchor" aria-label="anchor" href="#arg-type"></a></dt>
-<dd><p>character string giving the type of ACF to be computed. Allowed values are <code>"correlation"</code> (the default), <code>"covariance"</code> or <code>"partial"</code>.</p></dd>
+<dd><p>character string giving the type of ACF to be computed. Allowed
+values are <code>"correlation"</code> (the default) or <code>"covariance"</code>. The <code>"partial"</code>
+type of <code>ACF()</code> is deprecated, use <code>PACF()</code> instead.</p></dd>
+
+
+<dt id="arg-estimator">estimator<a class="anchor" aria-label="anchor" href="#arg-estimator"></a></dt>
+<dd><p>The autocovariance estimator, either the name of an
+estimator (<code>"sample"</code> or <code>"tapered"</code>) or an estimator specification
+created by one of the <code><a href="acvf_estimators.html">acvf_estimators</a></code> (such as
+<code>acvf_sample(demean = FALSE)</code>). The <code>"tapered"</code> estimator is univariate,
+so it can't be used with <code>CCF()</code>.</p></dd>
+
+
+<dt id="arg-uncertainty">uncertainty<a class="anchor" aria-label="anchor" href="#arg-uncertainty"></a></dt>
+<dd><p>How the uncertainty of the estimates is quantified, either
+<code>NULL</code> (the default) for no uncertainty, the name of a method
+(<code>"bartlett"</code>, <code>"lpb"</code> or <code>"block"</code>), or a specification created by one of the
+<code><a href="cf_uncertainty.html">cf_uncertainty</a></code> methods (such as <code>cf_block(times = 500)</code>). Not every method
+supports every estimator, measure and <code>type</code>.</p></dd>
 
 
 <dt id="arg-na-action">na.action<a class="anchor" aria-label="anchor" href="#arg-na-action"></a></dt>
-<dd><p>function to be called to handle missing
-    values. <code>na.pass</code> can be used.</p></dd>
+<dd><p>function to be called to handle missing values. <code>na.pass</code>
+can be used with the <code>"sample"</code> estimator.</p></dd>
 
 
 <dt id="arg-demean">demean<a class="anchor" aria-label="anchor" href="#arg-demean"></a></dt>
-<dd><p>logical.  Should the covariances be about the sample
-    means?</p></dd>
+<dd><p><a href="https://lifecycle.r-lib.org/articles/stages.html#deprecated" class="external-link"><img src="figures/lifecycle-deprecated.svg" alt="[Deprecated]"></a> Use
+<code>estimator = acvf_sample(demean = FALSE)</code> instead.</p></dd>
 
 
 <dt id="arg-tapered">tapered<a class="anchor" aria-label="anchor" href="#arg-tapered"></a></dt>
-<dd><p>Produces banded and tapered estimates of the (partial) autocorrelation.</p></dd>
-
-
-<dt id="arg-x-y">x, y<a class="anchor" aria-label="anchor" href="#arg-x-y"></a></dt>
-<dd><p>a univariate or multivariate (not <code>ccf</code>) numeric time
-    series object or a numeric vector or matrix, or an <code>"acf"</code> object.</p></dd>
+<dd><p><a href="https://lifecycle.r-lib.org/articles/stages.html#deprecated" class="external-link"><img src="figures/lifecycle-deprecated.svg" alt="[Deprecated]"></a> Use
+<code>estimator = "tapered"</code> instead.</p></dd>
 
 </dl></div>
     <div id="value">
     <h2>Value</h2>
     <p>The <code>ACF</code>, <code>PACF</code> and <code>CCF</code> functions return objects
-of class "tbl_cf", which is a tsibble containing the correlations computed.</p>
+of class "tbl_cf", which is a tsibble containing the correlations computed.
+When <code>uncertainty</code> is used, the column of correlations (<code>acf</code>, <code>pacf</code> or
+<code>ccf</code>) is a distribution vector (from the distributional package) of
+each estimate, and the point estimates from the data are given in the
+numeric <code>.estimate</code> column that follows it. The intervals of these
+distributions describe the uncertainty of each estimate, which is separate
+from the white-noise reference bands. <code><a href="https://ggplot2.tidyverse.org/reference/autoplot.html" class="external-link">autoplot()</a></code> draws these intervals
+in place of the white-noise bands (see its <code>bands</code> argument in the
+ggtime package).</p>
     </div>
     <div id="details">
     <h2>Details</h2>
@@ -157,6 +197,29 @@ of class "tbl_cf", which is a tsibble containing the correlations computed.</p>
 <code><a href="https://rdrr.io/r/stats/acf.html" class="external-link">stats::ccf()</a></code> functions. The main differences are that <code>ACF</code> does not plot
 the exact correlation at lag 0 when <code>type=="correlation"</code> and
 the horizontal axes show lags in time units rather than seasonal units.</p>
+<p>Each function computes its estimates for each series in three steps:</p><ol><li><p>The selected column(s) are prepared, and missing values are handled with
+<code>na.action</code>.</p></li>
+<li><p>The autocovariances (and cross-covariances for <code>CCF</code>) are estimated up to
+<code>lag_max</code> with the <code>estimator</code> (see <code><a href="acvf_estimators.html">acvf_estimators</a></code>). The default
+<code>"sample"</code> estimator gives the same results as <code><a href="https://rdrr.io/r/stats/acf.html" class="external-link">stats::acf()</a></code>,
+<code><a href="https://rdrr.io/r/stats/acf.html" class="external-link">stats::pacf()</a></code> and <code><a href="https://rdrr.io/r/stats/acf.html" class="external-link">stats::ccf()</a></code>.</p></li>
+<li><p>The autocovariances are converted to the measure computed by the
+function: the autocorrelations or autocovariances (<code>ACF</code>), the partial
+autocorrelations from the Durbin-Levinson recursions (<code>PACF</code>), or the
+cross-correlations or cross-covariances (<code>CCF</code>).</p></li>
+</ol><p>Optionally, the uncertainty of the estimates can be quantified with the
+<code>uncertainty</code> argument (see <code><a href="cf_uncertainty.html">cf_uncertainty</a></code>). Analytic methods (such as
+<code><a href="cf_uncertainty.html">cf_bartlett()</a></code>) derive the distribution of each estimate from the
+estimated autocovariances, while resampling methods (such as <code><a href="cf_uncertainty.html">cf_lpb()</a></code>
+and <code><a href="cf_uncertainty.html">cf_block()</a></code>) bootstrap the prepared series and repeat steps 2 and 3
+for each replicate, so they work with any <code>estimator</code>.</p>
+<p>The <code>"tapered"</code> estimator implements the ACF and PACF estimates and plots
+described in Hyndman (2015), based on the banded and tapered estimates of
+autocovariance proposed by McMurry and Politis (2010).</p>
+<p>Note that the argument order of <code>CCF</code> is <code>y, x</code>, which is the reverse of
+<code><a href="https://rdrr.io/r/stats/acf.html" class="external-link">stats::ccf()</a></code>'s <code>x, y</code>. As a result, <code>CCF(data, a, b)</code> matches
+<code>stats::ccf(data$b, data$a)</code>. The value at lag k estimates the correlation
+between <code>x[t+k]</code> and <code>y[t]</code>.</p>
 <p>The resulting tables from these functions can also be plotted using
 <code><a href="https://ggplot2.tidyverse.org/reference/autoplot.html" class="external-link">autoplot()</a></code> with the methods provided by the ggtime package.</p>
     </div>
@@ -171,7 +234,8 @@ Time Series Analysis</em>, 31(6), 471-482.</p>
     </div>
     <div id="see-also">
     <h2>See also</h2>
-    <div class="dont-index"><p><code><a href="https://rdrr.io/r/stats/acf.html" class="external-link">stats::acf()</a></code>, <code><a href="https://rdrr.io/r/stats/acf.html" class="external-link">stats::pacf()</a></code>, <code><a href="https://rdrr.io/r/stats/acf.html" class="external-link">stats::ccf()</a></code></p></div>
+    <div class="dont-index"><p><code><a href="acvf_estimators.html">acvf_estimators</a></code>, <code><a href="cf_uncertainty.html">cf_uncertainty</a></code>, <code><a href="https://rdrr.io/r/stats/acf.html" class="external-link">stats::acf()</a></code>, <code><a href="https://rdrr.io/r/stats/acf.html" class="external-link">stats::pacf()</a></code>,
+<code><a href="https://rdrr.io/r/stats/acf.html" class="external-link">stats::ccf()</a></code></p></div>
     </div>
     <div id="author">
     <h2>Author</h2>
@@ -196,6 +260,7 @@ Time Series Analysis</em>, 31(6), 471-482.</p>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> The following objects are masked from ‘package:base’:</span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span>     intersect, setdiff, setequal, union</span>
+<span class="r-in"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://pkg.mitchelloharawild.com/ggtime/" class="external-link">ggtime</a></span><span class="op">)</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="va">vic_elec</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu">ACF</span><span class="op">(</span><span class="va">Temperature</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tsibble: 47 x 2 [30m]</span></span>
@@ -214,11 +279,42 @@ Time Series Analysis</em>, 31(6), 471-482.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 37 more rows</span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="va">vic_elec</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu">ACF</span><span class="op">(</span><span class="va">Temperature</span><span class="op">)</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/autoplot.html" class="external-link">autoplot</a></span><span class="op">(</span><span class="op">)</span></span></span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span class="warning">Warning: </span>`autoplot.tbl_cf()` was deprecated in feasts 0.4.2.</span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span style="color: #00BBBB;">ℹ</span> Please use `ggtime::autoplot.tbl_cf()` instead.</span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span> <span style="color: #00BBBB;">ℹ</span> Graphics functions have been moved to the {ggtime} package. Please use</span>
-<span class="r-wrn co"><span class="r-pr">#&gt;</span>   `library(ggtime)` instead.</span>
 <span class="r-plt img"><img src="ACF-1.png" alt="" width="700" height="433"></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># Banded and tapered estimates of the autocorrelation</span></span></span>
+<span class="r-in"><span><span class="va">aus_production</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu">ACF</span><span class="op">(</span><span class="va">Beer</span>, estimator <span class="op">=</span> <span class="st">"tapered"</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tsibble: 23 x 2 [1Q]</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    lag           acf</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;mixtime&gt;</span>   <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 1</span> 1 quarter   0.633</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 2</span> 2 quarters  0.450</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 3</span> 3 quarters  0.626</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 4</span> 4 quarters  0.895</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 5</span> 5 quarters  0.608</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 6</span> 6 quarters  0.420</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 7</span> 7 quarters  0.589</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 8</span> 8 quarters  0.850</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 9</span> 9 quarters  0.562</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span> 10 quarters 0.377</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 13 more rows</span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># Uncertainty of the estimates from Bartlett's formula</span></span></span>
+<span class="r-in"><span><span class="va">aus_production</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu">ACF</span><span class="op">(</span><span class="va">Beer</span>, uncertainty <span class="op">=</span> <span class="st">"bartlett"</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tsibble: 23 x 3 [1Q]</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    lag                     acf</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;mixtime&gt;</span>            <span style="color: #949494; font-style: italic;">&lt;dist&gt;</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 1</span> 1 quarter   N(0.68, 0.0046)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 2</span> 2 quarters   N(0.5, 0.0089)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 3</span> 3 quarters   N(0.67, 0.011)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 4</span> 4 quarters   N(0.94, 0.015)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 5</span> 5 quarters   N(0.64, 0.023)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 6</span> 6 quarters   N(0.46, 0.027)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 7</span> 7 quarters   N(0.62, 0.029)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 8</span> 8 quarters   N(0.89, 0.033)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 9</span> 9 quarters     N(0.6, 0.04)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span> 10 quarters  N(0.41, 0.043)</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 13 more rows</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 1 more variable: .estimate &lt;dbl&gt;</span></span>
 <span class="r-in"><span><span class="va">vic_elec</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu">PACF</span><span class="op">(</span><span class="va">Temperature</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tsibble: 47 x 2 [30m]</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    lag            pacf</span>
