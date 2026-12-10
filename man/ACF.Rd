@@ -87,7 +87,9 @@ When \code{uncertainty} is used, the column of correlations (\code{acf}, \code{p
 each estimate, and the point estimates from the data are given in the
 numeric \code{.estimate} column that follows it. The intervals of these
 distributions describe the uncertainty of each estimate, which is separate
-from the white-noise reference bands drawn by \code{\link[=autoplot]{autoplot()}}.
+from the white-noise reference bands. \code{\link[=autoplot]{autoplot()}} draws these intervals
+in place of the white-noise bands (see its \code{bands} argument in the
+ggtime package).
 }
 \description{
 The function \code{ACF} computes an estimate of the autocorrelation function

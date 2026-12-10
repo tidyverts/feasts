@@ -77,7 +77,9 @@
 #' each estimate, and the point estimates from the data are given in the
 #' numeric `.estimate` column that follows it. The intervals of these
 #' distributions describe the uncertainty of each estimate, which is separate
-#' from the white-noise reference bands drawn by [`autoplot()`].
+#' from the white-noise reference bands. [`autoplot()`] draws these intervals
+#' in place of the white-noise bands (see its `bands` argument in the
+#' ggtime package).
 #'
 #' @author Mitchell O'Hara-Wild and Rob J Hyndman
 #'
