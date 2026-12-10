@@ -98,6 +98,7 @@
 #' library(tsibble)
 #' library(tsibbledata)
 #' library(dplyr)
+#' library(ggtime)
 #'
 #' vic_elec %>% ACF(Temperature)
 #'

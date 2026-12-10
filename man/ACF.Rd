@@ -142,6 +142,7 @@ The resulting tables from these functions can also be plotted using
 library(tsibble)
 library(tsibbledata)
 library(dplyr)
+library(ggtime)
 
 vic_elec \%>\% ACF(Temperature)
 
