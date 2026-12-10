@@ -70,11 +70,7 @@ reference:
   contents:
     - classical_decomposition
     - STL
-    - generate.stl_decomposition
-    - glance.stl_decomposition
-    - tidy.stl_decomposition
     - X_13ARIMA_SEATS
-    - refit.feasts_x13arimaseats
 
 - title: Autocorrelation analysis
   desc: >
@@ -150,3 +146,7 @@ redirects:
   - ["reference/gg_subseries.html", "reference/reexports.html"]
   - ["reference/gg_tsdisplay.html", "reference/reexports.html"]
   - ["reference/gg_tsresiduals.html", "reference/reexports.html"]
+  # Model methods are documented on the model's page
+  - ["reference/generate.stl_decomposition.html", "reference/STL.html"]
+  - ["reference/glance.stl_decomposition.html", "reference/STL.html"]
+  - ["reference/tidy.stl_decomposition.html", "reference/STL.html"]

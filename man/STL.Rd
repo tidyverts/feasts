@@ -2,9 +2,18 @@
 % Please edit documentation in R/stl.R
 \name{STL}
 \alias{STL}
+\alias{glance.stl_decomposition}
+\alias{tidy.stl_decomposition}
+\alias{generate.stl_decomposition}
 \title{Multiple seasonal decomposition by Loess}
 \usage{
 STL(formula, iterations = NULL, ...)
+
+\method{glance}{stl_decomposition}(x, ...)
+
+\method{tidy}{stl_decomposition}(x, ...)
+
+\method{generate}{stl_decomposition}(x, new_data, specials = NULL, ...)
 }
 \arguments{
 \item{formula}{Decomposition specification (see "Specials" section).}
@@ -21,7 +30,15 @@ relative to its range (0.001 by default with multiple seasonal components;
 \code{iterations} is then the maximum number of iterations, or 100 if not
 given), and
 \code{\link[stats:stl]{stats::stl()}} style arguments (such as \code{s.window} or \code{t.degree}), which give
-defaults for the \code{season()}, \code{trend()} and \code{lowpass()} specials.}
+defaults for the \code{season()}, \code{trend()} and \code{lowpass()} specials. Unused by
+\code{glance()}, \code{tidy()} and \code{generate()}.}
+
+\item{x}{A fitted STL decomposition.}
+
+\item{new_data}{For \code{generate()}, a tsibble containing the time points to
+simulate, created by \code{\link[fabletools:generate]{fabletools::generate()}}.}
+
+\item{specials}{(passed by \code{\link[fabletools:generate]{fabletools::generate()}}).}
 }
 \value{
 A \code{\link[fabletools:dable]{fabletools::dable()}} containing the decomposed trend, seasonality
@@ -72,7 +89,7 @@ components are those of the series with the regressors' effects removed,
 and each regressor's effect is a component of the decomposition, which is
 kept in the seasonally adjusted series. An intercept is not estimated, as
 the trend represents the level of the series. The coefficients are given by
-\code{\link[=tidy.stl_decomposition]{tidy()}}.
+\code{tidy()} (see the Regression coefficients section).
 
 Regressors have constant coefficients by default. With a finite \code{window}
 in \code{xreg()}, their coefficients instead vary smoothly over time: each
@@ -226,6 +243,47 @@ xreg(..., window = NULL, degree = NULL, jump = NULL)
 }
 }
 
+\section{Window sizes}{
+
+
+\code{glance()} returns the loess window sizes used by the decomposition,
+including any defaults which were chosen automatically. It gives a one row
+\code{\link[tibble:tibble]{tibble::tibble()}} with columns:
+\describe{
+\item{trend_window}{The window used to estimate the trend.}
+\item{\verb{season_*_window}}{The window used for each seasonal component. This
+is \code{Inf} for periodic (fixed) seasonality.}
+\item{lowpass_window}{The window used for the low-pass filter.}
+\item{\verb{xreg_*_window}}{The window used for the coefficient of each
+regressor. This is \code{Inf} for a constant coefficient.}
+}
+With multiple seasonal components, the low-pass window is that used for the
+seasonal component with the longest period. Non-seasonal series have no
+low-pass filter, so the low-pass window is \code{NA}.
+}
+
+\section{Regression coefficients}{
+
+
+\code{tidy()} returns the estimated coefficients of the regressors included in
+the decomposition, as a \code{\link[tibble:tibble]{tibble::tibble()}} with columns \code{term} and
+\code{estimate}, and one row for each regressor. Coefficients of regressors that
+are linearly dependent on others (after removing their trend and seasonal
+components) are \code{NA}, as are time-varying coefficients (whose effects are
+components of the decomposition).
+}
+
+\section{Bootstrapping}{
+
+
+\code{generate()} produces new data with the same structure by resampling the
+remainder using a moving block bootstrap (Bergmeir, Hyndman and Benitez,
+2016), with blocks of two cycles of the longest seasonal period (or up to 8
+observations for non-seasonal series). It can only generate within sample,
+and any generated data out of the trained sample will produce \code{NA}
+simulations.
+}
+
 \examples{
 as_tsibble(USAccDeaths) \%>\%
   model(STL(value ~ trend(window = 10))) \%>\%
@@ -239,6 +297,23 @@ elec \%>\%
               xreg(Temperature, window = 48*7*2 + 1))) \%>\%
   components()
 
+# Window sizes used, including those chosen automatically
+as_tsibble(USAccDeaths) \%>\%
+  model(STL(value)) \%>\%
+  fabletools::glance()
+
+# Coefficients of the regressors
+us_deaths <- as_tsibble(USAccDeaths)
+us_deaths$step <- seq_len(nrow(us_deaths)) >= 30
+us_deaths \%>\%
+  model(STL(value ~ season(window = "periodic") + step)) \%>\%
+  fabletools::tidy()
+
+# Block bootstrapped series
+as_tsibble(USAccDeaths) \%>\%
+  model(STL(log(value))) \%>\%
+  generate(as_tsibble(USAccDeaths), times = 3)
+
 }
 \references{
 R. B. Cleveland, W. S. Cleveland, J.E. McRae, and I. Terpenning (1990) STL: A Seasonal-Trend Decomposition Procedure Based on Loess. Journal of Official Statistics, 6, 3–73.
@@ -248,4 +323,6 @@ K. Bandara, R. J. Hyndman and C. Bergmeir (2025) MSTL: A seasonal-trend decompos
 P. Speckman (1988) Kernel smoothing in partial linear models. Journal of the Royal Statistical Society, Series B, 50(3), 413–436.
 
 W. S. Cleveland, E. Grosse and W. M. Shyu (1991) Local regression models. Chapter 8 of Statistical Models in S, eds J. M. Chambers and T. J. Hastie, Wadsworth & Brooks/Cole.
+
+Bergmeir, C., R. J. Hyndman, and J. M. Benitez (2016). Bagging Exponential Smoothing Methods using STL Decomposition and Box-Cox Transformation. International Journal of Forecasting 32, 303-312.
 }

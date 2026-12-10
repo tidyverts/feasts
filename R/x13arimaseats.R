@@ -200,6 +200,28 @@ components.feasts_x13arimaseats <- function(object, ...){
            aliases = aliases)
 }
 
+#' @param object A fitted X-13ARIMA-SEATS model.
+#' @param new_data A tsibble containing the time points to forecast, or for
+#'   `refit()` the series to apply the model to. Any exogenous regressors in the
+#'   model formula are taken from `new_data`.
+#' @param specials (passed by [fabletools::forecast()] and
+#'   [fabletools::refit()]).
+#'
+#' @section Forecasting:
+#'
+#' X-13ARIMA-SEATS produces forecasts while the model is estimated, so
+#' `forecast()` uses those saved with the model. When more forecasts are
+#' requested than were saved, or the model has exogenous regressors whose
+#' future values are given in `new_data`, the model is estimated again with the
+#' same specification to produce them.
+#'
+#' Forecasts are only available for models without a transformation or with a
+#' log transformation, giving normal or log-normal forecast distributions
+#' respectively. The forecasts include any prior adjustments, such as the leap
+#' year adjustment applied by default to log transformed series.
+#'
+#' @rdname X_13ARIMA_SEATS
+#' @order 2
 #' @importFrom fabletools forecast
 #' @export
 forecast.feasts_x13arimaseats <- function(object, new_data, specials = NULL, ...) {
@@ -245,46 +267,25 @@ forecast.feasts_x13arimaseats <- function(object, new_data, specials = NULL, ...
   }
 }
 
-#' Refit an X-13ARIMA-SEATS model
+#' @param reestimate For `refit()`, if `TRUE`, the coefficients of the model are
+#'   estimated again on `new_data`, starting from those of the fitted model.
+#'   Otherwise, the coefficients of the fitted model are used.
 #'
-#' Applies a fitted X-13ARIMA-SEATS model to a new dataset. The automatic
-#' choices made when estimating the model (the ARIMA orders, the regression
-#' variables including detected outliers, the transformation and the X-11
-#' filters) are kept, as in [seasonal::static()].
+#' @section Refitting:
 #'
-#' @param object A fitted X-13ARIMA-SEATS model.
-#' @param new_data A tsibble containing the series (and any exogenous
-#'   regressors) to apply the model to.
-#' @param specials (passed by [fabletools::refit()]).
-#' @param reestimate If `TRUE`, the coefficients of the model are estimated
-#'   again on `new_data`, starting from those of the fitted model. Otherwise,
-#'   the coefficients of the fitted model are used.
-#' @param ... Additional arguments passed to [seasonal::seas()].
-#'
-#' @details
-#' Outliers (`ao`, `ls`, `tc`, `so`, `rp` and `tl` regression variables) dated
-#' outside of `new_data` are removed from the model.
+#' `refit()` applies a fitted model to a new dataset. The automatic choices
+#' made when estimating the model (the ARIMA orders, the regression variables
+#' including detected outliers, the transformation and the X-11 filters) are
+#' kept, as in [seasonal::static()]. Outliers (`ao`, `ls`, `tc`, `so`, `rp` and
+#' `tl` regression variables) dated outside of `new_data` are removed from the
+#' model.
 #'
 #' X-13ARIMA-SEATS treats fixed coefficients as known, so with
 #' `reestimate = FALSE` the forecast intervals of the refitted model exclude the
 #' uncertainty of estimating the regression effects.
 #'
-#' @return A refitted model.
-#'
-#' @examplesIf requireNamespace("seasonal", quietly = TRUE) && requireNamespace("tsibbledata", quietly = TRUE)
-#' \donttest{
-#' beer <- tsibbledata::aus_production %>%
-#'   tsibble::filter_index("1992 Q1" ~ .)
-#' fit <- beer %>%
-#'   tsibble::filter_index(~ "2004 Q4") %>%
-#'   model(X_13ARIMA_SEATS(Beer))
-#'
-#' # Decompose the full series with the model estimated on data up to 2004
-#' fit %>%
-#'   refit(beer) %>%
-#'   components()
-#' }
-#'
+#' @rdname X_13ARIMA_SEATS
+#' @order 3
 #' @importFrom fabletools refit
 #' @export
 refit.feasts_x13arimaseats <- function(object, new_data, specials = NULL,
@@ -423,7 +424,8 @@ get_x13_transformation <- function(fit) {
 #' method, the `x11()` function can be used in the model formula.
 #'
 #' @param formula Decomposition specification.
-#' @param ... Other arguments passed to [seasonal::seas()].
+#' @param ... Other arguments passed to [seasonal::seas()]. Unused by
+#'   `forecast()`.
 #' @param defaults If defaults="seasonal", the default options of
 #'   [seasonal::seas()] will be used, which should work well in most
 #'   circumstances. Setting defaults="none" gives an empty model specification,
@@ -718,6 +720,19 @@ get_x13_transformation <- function(fit) {
 #' report(fit)
 #' components(fit)
 #'
+#' # Forecast the original series
+#' forecast(fit, h = "2 years")
+#'
+#' # Decompose the full series with the model estimated on data up to 2004
+#' beer <- tsibbledata::aus_production %>%
+#'   tsibble::filter_index("1992 Q1" ~ .)
+#' fit <- beer %>%
+#'   tsibble::filter_index(~ "2004 Q4") %>%
+#'   model(X_13ARIMA_SEATS(Beer))
+#' fit %>%
+#'   refit(beer) %>%
+#'   components()
+#'
 #' }
 #'
 #' @seealso [seasonal::seas()]
@@ -739,6 +754,7 @@ get_x13_transformation <- function(fit) {
 #'
 #' Official X-13ARIMA-SEATS documentation: <https://www.census.gov/data/software/x13as.html>
 #'
+#' @order 1
 #' @importFrom fabletools new_model_class new_model_definition
 #' @export
 X_13ARIMA_SEATS <- function(formula, ..., na.action = seasonal::na.x13,

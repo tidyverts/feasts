@@ -208,15 +208,13 @@ components.stl_decomposition <- function(object, ...){
            aliases = object[["aliases"]])
 }
 
-#' Glance an STL decomposition
+#' @param x A fitted STL decomposition.
 #'
-#' Returns the loess window sizes used by the decomposition, including any
-#' defaults which were chosen automatically.
+#' @section Window sizes:
 #'
-#' @param x An STL decomposition model.
-#' @param ... Unused.
-#'
-#' @return A one row [`tibble::tibble()`] with columns:
+#' `glance()` returns the loess window sizes used by the decomposition,
+#' including any defaults which were chosen automatically. It gives a one row
+#' [`tibble::tibble()`] with columns:
 #' \describe{
 #'   \item{trend_window}{The window used to estimate the trend.}
 #'   \item{`season_*_window`}{The window used for each seasonal component. This
@@ -229,11 +227,8 @@ components.stl_decomposition <- function(object, ...){
 #' seasonal component with the longest period. Non-seasonal series have no
 #' low-pass filter, so the low-pass window is `NA`.
 #'
-#' @examples
-#' as_tsibble(USAccDeaths) %>%
-#'   model(STL(value)) %>%
-#'   fabletools::glance()
-#'
+#' @rdname STL
+#' @order 2
 #' @importFrom fabletools glance
 #'
 #' @export
@@ -241,27 +236,17 @@ glance.stl_decomposition <- function(x, ...){
   tibble(!!!x[["windows"]])
 }
 
-#' Tidy the regression terms of an STL decomposition
+#' @section Regression coefficients:
 #'
-#' Returns the estimated coefficients of the regressors included in an STL
-#' decomposition.
+#' `tidy()` returns the estimated coefficients of the regressors included in
+#' the decomposition, as a [`tibble::tibble()`] with columns `term` and
+#' `estimate`, and one row for each regressor. Coefficients of regressors that
+#' are linearly dependent on others (after removing their trend and seasonal
+#' components) are `NA`, as are time-varying coefficients (whose effects are
+#' components of the decomposition).
 #'
-#' @param x An STL decomposition model.
-#' @param ... Unused.
-#'
-#' @return A [`tibble::tibble()`] with columns `term` and `estimate`, and one
-#' row for each regressor. Coefficients of regressors that are linearly
-#' dependent on others (after removing their trend and seasonal components)
-#' are `NA`, as are time-varying coefficients (whose effects are components
-#' of the decomposition).
-#'
-#' @examples
-#' us_deaths <- as_tsibble(USAccDeaths)
-#' us_deaths$step <- seq_len(nrow(us_deaths)) >= 30
-#' us_deaths %>%
-#'   model(STL(value ~ season(window = "periodic") + step)) %>%
-#'   fabletools::tidy()
-#'
+#' @rdname STL
+#' @order 3
 #' @importFrom fabletools tidy
 #'
 #' @export
@@ -291,22 +276,21 @@ MBB <- function (x, window_size) {
   bx[start_from:(start_from + length(x) - 1)]
 }
 
-#' Generate block bootstrapped series from an STL decomposition
+#' @param new_data For `generate()`, a tsibble containing the time points to
+#'   simulate, created by [fabletools::generate()].
+#' @param specials (passed by [fabletools::generate()]).
 #'
-#' Produces new data with the same structure by resampling the residuals using
-#' a block bootstrap procedure. This method can only generate within sample, and
-#' any generated data out of the trained sample will produce NA simulations.
+#' @section Bootstrapping:
 #'
-#' @inheritParams fable::generate.ARIMA
+#' `generate()` produces new data with the same structure by resampling the
+#' remainder using a moving block bootstrap (Bergmeir, Hyndman and Benitez,
+#' 2016), with blocks of two cycles of the longest seasonal period (or up to 8
+#' observations for non-seasonal series). It can only generate within sample,
+#' and any generated data out of the trained sample will produce `NA`
+#' simulations.
 #'
-#' @examples
-#' as_tsibble(USAccDeaths) %>%
-#'   model(STL(log(value))) %>%
-#'   generate(as_tsibble(USAccDeaths), times = 3)
-#'
-#' @references
-#' Bergmeir, C., R. J. Hyndman, and J. M. Benitez (2016). Bagging Exponential Smoothing Methods using STL Decomposition and Box-Cox Transformation. International Journal of Forecasting 32, 303-312.
-#'
+#' @rdname STL
+#' @order 4
 #' @importFrom fabletools generate
 #'
 #' @export
@@ -393,7 +377,7 @@ model_sum.stl_decomposition <- function(x){
 #' and each regressor's effect is a component of the decomposition, which is
 #' kept in the seasonally adjusted series. An intercept is not estimated, as
 #' the trend represents the level of the series. The coefficients are given by
-#' [`tidy()`][tidy.stl_decomposition].
+#' `tidy()` (see the Regression coefficients section).
 #'
 #' Regressors have constant coefficients by default. With a finite `window`
 #' in `xreg()`, their coefficients instead vary smoothly over time: each
@@ -488,7 +472,8 @@ model_sum.stl_decomposition <- function(x){
 #' `iterations` is then the maximum number of iterations, or 100 if not
 #' given), and
 #' [stats::stl()] style arguments (such as `s.window` or `t.degree`), which give
-#' defaults for the `season()`, `trend()` and `lowpass()` specials.
+#' defaults for the `season()`, `trend()` and `lowpass()` specials. Unused by
+#' `glance()`, `tidy()` and `generate()`.
 #'
 #' @return A [`fabletools::dable()`] containing the decomposed trend, seasonality
 #' and remainder from the STL decomposition.
@@ -570,6 +555,8 @@ model_sum.stl_decomposition <- function(x){
 #'
 #' W. S. Cleveland, E. Grosse and W. M. Shyu (1991) Local regression models. Chapter 8 of Statistical Models in S, eds J. M. Chambers and T. J. Hastie, Wadsworth & Brooks/Cole.
 #'
+#' Bergmeir, C., R. J. Hyndman, and J. M. Benitez (2016). Bagging Exponential Smoothing Methods using STL Decomposition and Box-Cox Transformation. International Journal of Forecasting 32, 303-312.
+#'
 #' @examples
 #' as_tsibble(USAccDeaths) %>%
 #'   model(STL(value ~ trend(window = 10))) %>%
@@ -583,6 +570,24 @@ model_sum.stl_decomposition <- function(x){
 #'               xreg(Temperature, window = 48*7*2 + 1))) %>%
 #'   components()
 #'
+#' # Window sizes used, including those chosen automatically
+#' as_tsibble(USAccDeaths) %>%
+#'   model(STL(value)) %>%
+#'   fabletools::glance()
+#'
+#' # Coefficients of the regressors
+#' us_deaths <- as_tsibble(USAccDeaths)
+#' us_deaths$step <- seq_len(nrow(us_deaths)) >= 30
+#' us_deaths %>%
+#'   model(STL(value ~ season(window = "periodic") + step)) %>%
+#'   fabletools::tidy()
+#'
+#' # Block bootstrapped series
+#' as_tsibble(USAccDeaths) %>%
+#'   model(STL(log(value))) %>%
+#'   generate(as_tsibble(USAccDeaths), times = 3)
+#'
+#' @order 1
 #' @importFrom stats ts stl
 #' @importFrom fabletools new_model_class new_model_definition
 #' @export

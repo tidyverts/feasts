@@ -2,6 +2,8 @@
 % Please edit documentation in R/x13arimaseats.R
 \name{X_13ARIMA_SEATS}
 \alias{X_13ARIMA_SEATS}
+\alias{forecast.feasts_x13arimaseats}
+\alias{refit.feasts_x13arimaseats}
 \title{X-13ARIMA-SEATS Seasonal Adjustment}
 \usage{
 X_13ARIMA_SEATS(
@@ -10,11 +12,16 @@ X_13ARIMA_SEATS(
   na.action = seasonal::na.x13,
   defaults = c("seasonal", "none")
 )
+
+\method{forecast}{feasts_x13arimaseats}(object, new_data, specials = NULL, ...)
+
+\method{refit}{feasts_x13arimaseats}(object, new_data, specials = NULL, reestimate = FALSE, ...)
 }
 \arguments{
 \item{formula}{Decomposition specification.}
 
-\item{...}{Other arguments passed to \code{\link[seasonal:seas]{seasonal::seas()}}.}
+\item{...}{Other arguments passed to \code{\link[seasonal:seas]{seasonal::seas()}}. Unused by
+\code{forecast()}.}
 
 \item{na.action}{a function which indicates what should happen when the data
 contain NAs. \code{na.omit} (default), \code{na.exclude} or \code{na.fail}.
@@ -25,6 +32,19 @@ are substituted by -99999.}
 \code{\link[seasonal:seas]{seasonal::seas()}} will be used, which should work well in most
 circumstances. Setting defaults="none" gives an empty model specification,
 which can be added to in the model formula.}
+
+\item{object}{A fitted X-13ARIMA-SEATS model.}
+
+\item{new_data}{A tsibble containing the time points to forecast, or for
+\code{refit()} the series to apply the model to. Any exogenous regressors in the
+model formula are taken from \code{new_data}.}
+
+\item{specials}{(passed by \code{\link[fabletools:forecast]{fabletools::forecast()}} and
+\code{\link[fabletools:refit]{fabletools::refit()}}).}
+
+\item{reestimate}{For \code{refit()}, if \code{TRUE}, the coefficients of the model are
+estimated again on \code{new_data}, starting from those of the fitted model.
+Otherwise, the coefficients of the fitted model are used.}
 }
 \description{
 X-13ARIMA-SEATS is a seasonal adjustment program developed and maintained by
@@ -318,6 +338,36 @@ x11regression(...)
 }
 }
 
+\section{Forecasting}{
+
+
+X-13ARIMA-SEATS produces forecasts while the model is estimated, so
+\code{forecast()} uses those saved with the model. When more forecasts are
+requested than were saved, or the model has exogenous regressors whose
+future values are given in \code{new_data}, the model is estimated again with the
+same specification to produce them.
+
+Forecasts are only available for models without a transformation or with a
+log transformation, giving normal or log-normal forecast distributions
+respectively. The forecasts include any prior adjustments, such as the leap
+year adjustment applied by default to log transformed series.
+}
+
+\section{Refitting}{
+
+
+\code{refit()} applies a fitted model to a new dataset. The automatic choices
+made when estimating the model (the ARIMA orders, the regression variables
+including detected outliers, the transformation and the X-11 filters) are
+kept, as in \code{\link[seasonal:static]{seasonal::static()}}. Outliers (\code{ao}, \code{ls}, \code{tc}, \code{so}, \code{rp} and
+\code{tl} regression variables) dated outside of \code{new_data} are removed from the
+model.
+
+X-13ARIMA-SEATS treats fixed coefficients as known, so with
+\code{reestimate = FALSE} the forecast intervals of the refitted model exclude the
+uncertainty of estimating the regression effects.
+}
+
 \examples{
 \dontshow{if (requireNamespace("seasonal", quietly = TRUE) && requireNamespace("tsibbledata", quietly = TRUE)) withAutoprint(\{ # examplesIf}
 
@@ -334,6 +384,19 @@ fit <- tsibbledata::aus_production \%>\%
 
 report(fit)
 components(fit)
+
+# Forecast the original series
+forecast(fit, h = "2 years")
+
+# Decompose the full series with the model estimated on data up to 2004
+beer <- tsibbledata::aus_production \%>\%
+  tsibble::filter_index("1992 Q1" ~ .)
+fit <- beer \%>\%
+  tsibble::filter_index(~ "2004 Q4") \%>\%
+  model(X_13ARIMA_SEATS(Beer))
+fit \%>\%
+  refit(beer) \%>\%
+  components()
 
 }
 \dontshow{\}) # examplesIf}
