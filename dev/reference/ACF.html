@@ -136,9 +136,13 @@ CCF.</p></dd>
 
 
 <dt id="arg-lag-max">lag_max<a class="anchor" aria-label="anchor" href="#arg-lag-max"></a></dt>
-<dd><p>maximum lag at which to calculate the acf. Default is 10*log10(N/m)
-where N is the number of observations and m the number of series. Will be
-automatically limited to one less than the number of observations in the series.</p></dd>
+<dd><p>maximum lag at which to calculate the acf. The default is the
+larger of 10<em>log10(N/k) and two cycles of the longest seasonal period m of
+the data (2</em>m), where N is the number of observations and k the number of
+columns. Only seasonal periods observed at least 4 times (N &gt;= 4*m) with two
+cycles of at most 1000 lags are used, so half-hourly data shows two weeks of
+lags if it spans at least four weeks. Will be automatically limited to one
+less than the number of observations in the series.</p></dd>
 
 
 <dt id="arg-type">type<a class="anchor" aria-label="anchor" href="#arg-type"></a></dt>
@@ -263,7 +267,7 @@ Time Series Analysis</em>, 31(6), 471-482.</p>
 <span class="r-in"><span><span class="kw"><a href="https://rdrr.io/r/base/library.html" class="external-link">library</a></span><span class="op">(</span><span class="va"><a href="https://pkg.mitchelloharawild.com/ggtime/" class="external-link">ggtime</a></span><span class="op">)</span></span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="va">vic_elec</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu">ACF</span><span class="op">(</span><span class="va">Temperature</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tsibble: 47 x 2 [30m]</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tsibble: 672 x 2 [30m]</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    lag           acf</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;mixtime&gt;</span>   <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 1</span> 30 minutes  0.994</span>
@@ -276,7 +280,7 @@ Time Series Analysis</em>, 31(6), 471-482.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 8</span> 240 minutes 0.845</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 9</span> 270 minutes 0.815</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span> 300 minutes 0.785</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 37 more rows</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 662 more rows</span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="va">vic_elec</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu">ACF</span><span class="op">(</span><span class="va">Temperature</span><span class="op">)</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/autoplot.html" class="external-link">autoplot</a></span><span class="op">(</span><span class="op">)</span></span></span>
 <span class="r-plt img"><img src="ACF-1.png" alt="" width="700" height="433"></span>
@@ -316,7 +320,7 @@ Time Series Analysis</em>, 31(6), 471-482.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 13 more rows</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 1 more variable: .estimate &lt;dbl&gt;</span></span>
 <span class="r-in"><span><span class="va">vic_elec</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu">PACF</span><span class="op">(</span><span class="va">Temperature</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tsibble: 47 x 2 [30m]</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tsibble: 672 x 2 [30m]</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    lag            pacf</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;mixtime&gt;</span>     <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 1</span> 30 minutes   0.994 </span>
@@ -329,7 +333,7 @@ Time Series Analysis</em>, 31(6), 471-482.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 8</span> 240 minutes -<span style="color: #BB0000;">0.010</span><span style="color: #BB0000; text-decoration: underline;">1</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 9</span> 270 minutes  0.015<span style="text-decoration: underline;">2</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span> 300 minutes  0.016<span style="text-decoration: underline;">9</span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 37 more rows</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 662 more rows</span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="va">vic_elec</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu">PACF</span><span class="op">(</span><span class="va">Temperature</span><span class="op">)</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span> <span class="fu"><a href="https://ggplot2.tidyverse.org/reference/autoplot.html" class="external-link">autoplot</a></span><span class="op">(</span><span class="op">)</span></span></span>
 <span class="r-plt img"><img src="ACF-2.png" alt="" width="700" height="433"></span>
