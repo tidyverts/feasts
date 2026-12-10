@@ -78,12 +78,22 @@ stl_window <- function(window, data, period = 1){
   if (length(window) != 1L || !mixtime::time_is_duration(window)) {
     abort("A mixtime window must be a single duration, such as `mixtime::years(2L)`.")
   }
+  if (!fabletools_supports("mixtime::mixtime")) {
+    abort("Duration windows require the development version of fabletools, otherwise use a number.")
+  }
   n <- if (!is.null(data)) get_frequencies(window, data)
   if (length(n) != 1L || !is.finite(n) || n <= 0) {
     abort("Windows can only be positive durations for a time index with units of time, otherwise use a number.")
   }
   # The smallest loess window is 3
   max(3, round(n / period))
+}
+
+# Whether fabletools can convert mixtime objects of `class` with
+# get_frequencies(), which needs the development version of fabletools.
+fabletools_supports <- function(class){
+  !is.null(utils::getS3method("get_frequencies", class, optional = TRUE,
+                              envir = asNamespace("fabletools")))
 }
 
 estimate_stl <- function(y, trend.args, season.args, lowpass.args, xreg = NULL,

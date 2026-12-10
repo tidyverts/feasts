@@ -697,10 +697,7 @@ test_that("STL needs more than two periods for seasonality", {
 })
 
 test_that("STL accepts a mixtime time unit as the seasonal period", {
-  skip_if(is.null(utils::getS3method(
-    "get_frequencies", "mixtime::mt_unit", optional = TRUE,
-    envir = asNamespace("fabletools")
-  )), "fabletools does not support time units")
+  skip_if_not(fabletools_supports("mixtime::mt_unit"), "fabletools does not support time units")
   tsbl <- as_tsibble(USAccDeaths)
   dcmp <- tsbl %>%
     model(STL(value ~ season(mixtime::cal_gregorian$year(1L)))) %>%
@@ -709,6 +706,7 @@ test_that("STL accepts a mixtime time unit as the seasonal period", {
 })
 
 test_that("STL windows can be mixtime durations", {
+  skip_if_not(fabletools_supports("mixtime::mixtime"), "fabletools does not support durations")
   tsbl <- as_tsibble(USAccDeaths)
   tsbl$x <- sin(seq_len(nrow(tsbl))^2)
   years <- mixtime::years
@@ -762,6 +760,7 @@ test_that("STL windows can be mixtime durations", {
 })
 
 test_that("feat_stl() accepts duration windows", {
+  skip_if_not(fabletools_supports("mixtime::mixtime"), "fabletools does not support durations")
   tsbl <- as_tsibble(USAccDeaths)
   expect_equal(
     fabletools::features(tsbl, value, feat_stl, s.window = mixtime::years(7L), t.window = mixtime::years(2L)),
