@@ -15,6 +15,7 @@ S3method(model_sum,stl_decomposition)
 S3method(outliers,feasts_x13arimaseats)
 S3method(print,acvf_estimator)
 S3method(print,cf_uncertainty)
+S3method(refit,feasts_x13arimaseats)
 S3method(report,feasts_x13arimaseats)
 S3method(residuals,stl_decomposition)
 S3method(tidy,stl_decomposition)
@@ -90,6 +91,7 @@ importFrom(fabletools,
   new_model_class,
   new_model_definition,
   outliers,
+  refit,
   report,
   tidy
 )

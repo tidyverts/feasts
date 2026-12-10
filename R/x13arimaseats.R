@@ -34,7 +34,6 @@ train_x13arimaseats <- function(.data, formula, specials, ...,
                                 defaults, na.action = seasonal::na.x13){
   check_installed("seasonal")
   stopifnot(is_tsibble(.data))
-  series_name <- measured_vars(.data)
 
   xreg <- do.call("cbind", specials$xreg%||%list())
   specials <- specials[setdiff(names(specials), "xreg")]
@@ -57,6 +56,14 @@ train_x13arimaseats <- function(.data, formula, specials, ...,
     specification[missing_spc] <- default_spc[missing_spc]
   }
 
+  fit_x13arimaseats(.data, xreg, c(specification, list(...)), na.action)
+}
+
+# Estimate X-13ARIMA-SEATS for a tsibble with a single measured variable, using
+# a list of seasonal::seas() specification options.
+fit_x13arimaseats <- function(.data, xreg, specification, na.action) {
+  series_name <- measured_vars(.data)
+
   # Save the forecast tables needed by forecast()
   specification[["forecast.save"]] <- union(
     specification[["forecast.save"]], c("ftr", "fct")
@@ -68,7 +75,7 @@ train_x13arimaseats <- function(.data, formula, specials, ...,
 
   # Fit model via {seasonal} package
   fit <- seasonal::seas(x = y, xreg = xreg, na.action = na.action,
-                        list = c(specification, list(...)))
+                        list = specification)
   fit$call <- NULL
   fit$spc$series$title <- series_name
 
@@ -206,6 +213,132 @@ Increase the forecast horizon with the `forecast(maxlead = ...)` model special."
       "Forecasts from X-13ARIMA-SEATS models using the %s transformation are not yet supported.",
       trans))
   }
+}
+
+#' Refit an X-13ARIMA-SEATS model
+#'
+#' Applies a fitted X-13ARIMA-SEATS model to a new dataset. The automatic
+#' choices made when estimating the model (the ARIMA orders, the regression
+#' variables including detected outliers, the transformation and the X-11
+#' filters) are kept, as in [seasonal::static()].
+#'
+#' @param object A fitted X-13ARIMA-SEATS model.
+#' @param new_data A tsibble containing the series (and any exogenous
+#'   regressors) to apply the model to.
+#' @param specials (passed by [fabletools::refit()]).
+#' @param reestimate If `TRUE`, the coefficients of the model are estimated
+#'   again on `new_data`, starting from those of the fitted model. Otherwise,
+#'   the coefficients of the fitted model are used.
+#' @param ... Additional arguments passed to [seasonal::seas()].
+#'
+#' @details
+#' Outliers (`ao`, `ls`, `tc`, `so`, `rp` and `tl` regression variables) dated
+#' outside of `new_data` are removed from the model.
+#'
+#' X-13ARIMA-SEATS treats fixed coefficients as known, so with
+#' `reestimate = FALSE` the forecast intervals of the refitted model exclude the
+#' uncertainty of estimating the regression effects.
+#'
+#' @return A refitted model.
+#'
+#' @examplesIf requireNamespace("seasonal", quietly = TRUE) && requireNamespace("tsibbledata", quietly = TRUE)
+#' \donttest{
+#' beer <- tsibbledata::aus_production %>%
+#'   tsibble::filter_index("1992 Q1" ~ .)
+#' fit <- beer %>%
+#'   tsibble::filter_index(~ "2004 Q4") %>%
+#'   model(X_13ARIMA_SEATS(Beer))
+#'
+#' # Decompose the full series with the model estimated on data up to 2004
+#' fit %>%
+#'   refit(beer) %>%
+#'   components()
+#' }
+#'
+#' @importFrom fabletools refit
+#' @export
+refit.feasts_x13arimaseats <- function(object, new_data, specials = NULL,
+                                       reestimate = FALSE, ...) {
+  check_installed("seasonal")
+  fit <- object$fit
+  specification <- x13_static_spec(
+    fit, coef = if (reestimate) "initial" else "fixed", y = as.ts(new_data)
+  )
+  xreg <- do.call("cbind", specials$xreg %||% list())
+  fit_x13arimaseats(new_data, xreg, c(specification, list(...)),
+                    na.action = fit$list$na.action %||% seasonal::na.x13)
+}
+
+# The specification of a fitted model with its automatic choices made fixed
+# (via seasonal::static()), for re-estimating the model on the series `y`.
+# The coefficients are either fixed, or used as initial values for estimation.
+x13_static_spec <- function(fit, coef = c("fixed", "initial"), y = fit$x) {
+  coef <- match.arg(coef)
+  spec <- suppressMessages(
+    seasonal::static(fit, coef = TRUE, x11.filter = TRUE, test = FALSE)
+  )
+  spec <- as.list(spec)[-1]
+  spec[c("x", "xreg", "na.action")] <- NULL
+  if (coef == "initial") {
+    # Coefficients without the "f" suffix are initial values
+    coef_spc <- intersect(c("arima.ar", "arima.ma", "regression.b"), names(spec))
+    spec[coef_spc] <- lapply(spec[coef_spc], sub, pattern = "f$", replacement = "")
+  }
+
+  # Remove outliers dated outside of the series, and their coefficients
+  vars <- spec$regression.variables
+  drop <- !x13_outlier_in_span(vars, y)
+  if (!any(drop)) return(spec)
+  spec$regression.variables <- vars[!drop]
+  if (length(spec$regression.variables) == 0) {
+    spec["regression.variables"] <- list(NULL)
+  }
+  if (!is.null(spec$regression.b)) {
+    # regression.b holds the coefficients of the regression variables (in the
+    # order of the estimates), then those of the user-defined regressors.
+    reg <- fit$est$reg
+    reg_vars <- reg$variable[reg$group != "User-defined"]
+    n_user <- length(fit$model$regression$user)
+    if (length(reg_vars) + n_user != length(spec$regression.b)) {
+      abort("Unable to match the coefficients of the X-13ARIMA-SEATS regression variables, try `reestimate = TRUE`.")
+    }
+    drop_b <- tolower(reg_vars) %in% tolower(vars[drop])
+    spec$regression.b <- spec$regression.b[!c(drop_b, rep(FALSE, n_user))]
+  }
+  spec
+}
+
+# Whether each X-13ARIMA-SEATS regression variable is an outlier dated within
+# the series `y` (non-outlier variables are always included).
+x13_outlier_in_span <- function(vars, y) {
+  if (length(vars) == 0) return(logical())
+  freq <- stats::frequency(y)
+  span <- stats::tsp(y)[1:2]
+  eps <- 1/(2*freq)
+  to_time <- function(date) {
+    year <- as.numeric(sub("\\..*", "", date))
+    period <- sub(".*\\.", "", date)
+    month <- match(tolower(period), tolower(month.abb))
+    period <- ifelse(is.na(month), suppressWarnings(as.numeric(period)), month)
+    year + (period - 1)/freq
+  }
+  in_span <- function(t, lower = span[1]) {
+    !is.na(t) & t > lower - eps & t < span[2] + eps
+  }
+  vars_lc <- tolower(vars)
+  point <- regmatches(vars_lc, regexec("^(ao|ls|tc|so)(\\d{4}\\.[[:alnum:]]+)$", vars_lc))
+  range <- regmatches(vars_lc, regexec("^(rp|tl)(\\d{4}\\.[[:alnum:]]+)-(\\d{4}\\.[[:alnum:]]+)$", vars_lc))
+  vapply(seq_along(vars), function(i) {
+    if (length(point[[i]])) {
+      t <- to_time(point[[i]][3])
+      # A level shift at the start of the series has no effect
+      in_span(t, if (point[[i]][2] == "ls") span[1] + 1/freq else span[1])
+    } else if (length(range[[i]])) {
+      all(in_span(to_time(range[[i]][3:4])))
+    } else {
+      TRUE
+    }
+  }, logical(1L))
 }
 
 #' @importFrom fabletools model_sum

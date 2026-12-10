@@ -58,3 +58,46 @@ test_that("X-13ARIMA-SEATS forecast errors", {
     model(X_13ARIMA_SEATS(value ~ transform(`function` = "sqrt")))
   expect_error(forecast(fit, h = 12), "not yet supported")
 })
+
+test_that("X-13ARIMA-SEATS refit", {
+  fit <- tsbl_air %>%
+    model(X_13ARIMA_SEATS(value))
+  x13 <- fit[[1]][[1]]$fit$fit
+  # Includes an automatically detected outlier in May 1951
+  expect_true("ao1951.May" %in% x13$model$regression$variables)
+
+  # Refitting to the same data gives the same model
+  refit_x13 <- function(...) refit(fit, ...)[[1]][[1]]$fit$fit
+  fixed <- refit_x13(tsbl_air)
+  expect_equal(coef(fixed), coef(x13))
+  expect_equal(seasonal::final(fixed), seasonal::final(x13))
+  expect_equal(coef(refit_x13(tsbl_air, reestimate = TRUE)), coef(x13), tolerance = 1e-5)
+
+  # Outliers outside of the data are removed
+  recent <- tsibble::filter_index(tsbl_air, "1953 Jan" ~ .)
+  fixed <- refit_x13(recent)
+  expect_false("ao1951.May" %in% fixed$model$regression$variables)
+  expect_equal(coef(fixed), coef(x13)[names(coef(fixed))])
+  reestimated <- refit_x13(recent, reestimate = TRUE)
+  expect_equal(names(coef(reestimated)), names(coef(fixed)))
+  expect_false(isTRUE(all.equal(coef(reestimated), coef(fixed))))
+
+  dcmp <- components(refit(fit, recent))
+  expect_equal(nrow(dcmp), nrow(recent))
+  expect_equal(dcmp$value, recent$value)
+})
+
+test_that("X-13ARIMA-SEATS outliers within a series", {
+  y <- ts(1:48, start = c(2000, 1), frequency = 12)
+  vars <- c("td", "ao1999.Dec", "ao2000.Jan", "ls2000.Jan", "ls2000.Feb",
+            "tc2003.Dec", "AO2004.Jan", "rp2001.Jan-2002.Jan", "rp2003.Jan-2004.Jan")
+  expect_equal(
+    x13_outlier_in_span(vars, y),
+    c(TRUE, FALSE, TRUE, FALSE, TRUE, TRUE, FALSE, TRUE, FALSE)
+  )
+  y <- ts(1:20, start = c(2000, 2), frequency = 4)
+  expect_equal(
+    x13_outlier_in_span(c("ao2000.1", "ao2000.2", "ls2004.4", "ao2005.1", "ao2005.2"), y),
+    c(FALSE, TRUE, TRUE, TRUE, FALSE)
+  )
+})

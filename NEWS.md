@@ -58,6 +58,10 @@ the times and durations returned by feasts.
   adjustments (such as the leap year adjustment of log transformed series) are
   included, so the intervals match those of X-13ARIMA-SEATS. Only log and
   untransformed models are currently supported (#151).
+* Added a `refit()` method for `X_13ARIMA_SEATS()`, which applies a fitted
+  model to new data. The automatically selected ARIMA orders, regression
+  variables (including outliers), transformation and X-11 filters are kept, and
+  the coefficients are kept unless `reestimate = TRUE` (#140).
 * `STL()` can now include regressors (with `xreg()`, or as other terms in the
   formula), whose effects are estimated jointly with the trend and seasonal
   components and are given as components of the decomposition. Their
