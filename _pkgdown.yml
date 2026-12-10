@@ -138,3 +138,14 @@ reference:
     - n_flat_spots
     - coef_hurst
     - guerrero
+
+# Graphics moved to ggtime; send old reference pages to the re-exports page
+redirects:
+  - ["reference/autoplot.html", "reference/reexports.html"]
+  - ["reference/gg_arma.html", "reference/reexports.html"]
+  - ["reference/gg_irf.html", "reference/reexports.html"]
+  - ["reference/gg_lag.html", "reference/reexports.html"]
+  - ["reference/gg_season.html", "reference/reexports.html"]
+  - ["reference/gg_subseries.html", "reference/reexports.html"]
+  - ["reference/gg_tsdisplay.html", "reference/reexports.html"]
+  - ["reference/gg_tsresiduals.html", "reference/reexports.html"]
