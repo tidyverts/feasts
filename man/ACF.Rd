@@ -146,7 +146,7 @@ vic_elec \%>\% ACF(Temperature)
 vic_elec \%>\% ACF(Temperature) \%>\% autoplot()
 
 # Banded and tapered estimates of the autocorrelation
-vic_elec \%>\% ACF(Temperature, estimator = "tapered")
+aus_production \%>\% ACF(Beer, estimator = "tapered")
 
 # Uncertainty of the estimates from Bartlett's formula
 aus_production \%>\% ACF(Beer, uncertainty = "bartlett")
