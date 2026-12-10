@@ -71,18 +71,44 @@ fit_x13arimaseats <- function(.data, xreg, specification, na.action) {
 
   # Add tsp
   y <- as.ts(.data)
-  if(!is.null(xreg)) xreg <- ts(xreg, start = stats::start(y), frequency = stats::frequency(y))
+  if(!is.null(xreg)) xreg <- x13_pad_xreg(xreg, y, specification)
 
   # Fit model via {seasonal} package
   fit <- seasonal::seas(x = y, xreg = xreg, na.action = na.action,
                         list = specification)
   fit$call <- NULL
+  if(!is.null(xreg)) {
+    # The saved forecasts use the placeholder future values of the regressors,
+    # so forecast() estimates the model again with values from new_data.
+    fit$series[c("ftr", "fct")] <- NULL
+  }
   fit$spc$series$title <- series_name
 
   structure(
     list(fit = fit, index = index_var(.data), index_ptype = vec_ptype(.data[[index_var(.data)]])),
     class = "feasts_x13arimaseats"
   )
+}
+
+# X-13ARIMA-SEATS requires exogenous regressors to cover the forecasts (and
+# backcasts) it produces, which for SEATS is at least 3 years even when they
+# aren't saved. The regressors (starting with the series `y`) are padded with
+# zeros where their values aren't known. These placeholder values only affect
+# forecasts, so a fit's forecasts aren't used when it has regressors.
+x13_pad_xreg <- function(xreg, y, specification) {
+  freq <- stats::frequency(y)
+  lead <- max(as.numeric(specification[["forecast.maxlead"]] %||% 0), 3*freq)
+  back <- as.numeric(specification[["forecast.maxback"]] %||% 0)
+  xreg <- as.matrix(xreg)
+  pad <- function(n) matrix(0, n, NCOL(xreg), dimnames = list(NULL, colnames(xreg)))
+  after <- max(0, length(y) + lead - NROW(xreg))
+  ts(rbind(pad(back), xreg, pad(after)),
+     start = stats::tsp(y)[1] - back/freq, frequency = freq)
+}
+
+# The regressors of a fit over the observed series `y`
+x13_unpad_xreg <- function(xreg, y) {
+  stats::window(xreg, start = stats::tsp(y)[1], end = stats::tsp(y)[2])
 }
 
 # The fit stores a prototype of the input index, as the ts in `fit$x` can only
@@ -352,12 +378,13 @@ x13_outlier_in_span <- function(vars, y) {
 # regression effects in the forecast standard errors.
 x13_forecast_refit <- function(fit, h, xreg = NULL) {
   specification <- fit$list
+  specification[["forecast.maxlead"]] <- h
   if(!is.null(xreg)) {
     y <- fit$x
-    xreg <- rbind(as.matrix(specification$xreg), as.matrix(xreg))
-    specification[["xreg"]] <- ts(xreg, start = stats::start(y), frequency = stats::frequency(y))
+    # Replace the placeholder future values of the regressors
+    xreg <- rbind(as.matrix(x13_unpad_xreg(specification$xreg, y)), as.matrix(xreg))
+    specification[["xreg"]] <- x13_pad_xreg(xreg, y, specification)
   }
-  specification[["forecast.maxlead"]] <- h
   specification[["forecast.save"]] <- union(
     specification[["forecast.save"]], c("ftr", "fct")
   )
@@ -578,6 +605,8 @@ get_x13_transformation <- function(fit) {
 #' [seasonal::seas()] defaults used when `defaults="seasonal"` will set
 #' `aictest = c("td", "easter")`, indicating that trading days and Easter
 #' effects will be included conditional on AIC-based selection methods.
+#' Future values of the exogenous regressors aren't needed to estimate the
+#' model, they are instead given in the `new_data` of `forecast()`.
 #'
 #' \preformatted{
 #' regression(...)

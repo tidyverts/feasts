@@ -68,26 +68,39 @@ test_that("X-13ARIMA-SEATS forecasts beyond the saved forecasts", {
   expect_error(forecast(fit, h = 12), "not yet supported")
 })
 
-test_that("X-13ARIMA-SEATS forecasts with exogenous regressors", {
+test_that("X-13ARIMA-SEATS with exogenous regressors", {
   set.seed(1)
-  z <- rnorm(nrow(tsbl_air) + 24)
+  # X-13ARIMA-SEATS requires regressors over (at least 3 years of) forecasts
+  z <- rnorm(nrow(tsbl_air) + 36)
   train <- tsbl_air %>% mutate(z = z[seq_len(nrow(tsbl_air))])
-  future <- new_data(train, 24) %>% mutate(z = z[-seq_len(nrow(train))])
+  future <- new_data(train, 24) %>% mutate(z = z[nrow(tsbl_air) + 1:24])
+  z <- ts(z, start = c(1949, 1), frequency = 12)
 
-  # X-13ARIMA-SEATS requires regressors over the forecast horizon, so the
-  # model is estimated without forecasts
-  fit <- train %>%
-    model(X_13ARIMA_SEATS(value ~ xreg(z) + x11() + forecast(maxlead = 0)))
-  fc <- forecast(fit, future)
-  expect_equal(nrow(fc), 24)
+  for (spc in list(list(), list(x11 = ""))) {
+    fml <- if (length(spc)) value ~ xreg(z) + x11() else value ~ xreg(z)
+    fit <- train %>% model(X_13ARIMA_SEATS(!!fml))
+    x13 <- exec(seasonal::seas, AirPassengers, xreg = z, !!!spc)
 
-  x13 <- seasonal::seas(
-    AirPassengers, xreg = ts(z, start = c(1949, 1), frequency = 12), x11 = "",
-    forecast.maxlead = 24, forecast.save = "fct"
-  )
-  interval <- hilo(fc$value, 95)
-  expect_equal(vctrs::field(interval, "lower"), as.numeric(x13$series$fct[,"lowerci"]))
-  expect_equal(vctrs::field(interval, "upper"), as.numeric(x13$series$fct[,"upperci"]))
+    # Future values of the regressors aren't needed to estimate the model
+    expect_equal(unname(coef(fit[[1]][[1]]$fit$fit)), unname(coef(x13)))
+    expect_equal(components(fit)$season_adjust, as.numeric(seasonal::final(x13)))
+
+    # They are used from new_data to produce forecasts
+    x13 <- exec(seasonal::seas, AirPassengers, xreg = z, !!!spc,
+                forecast.maxlead = 24, forecast.save = "fct")
+    fc <- forecast(fit, future)
+    expect_equal(nrow(fc), 24)
+    interval <- hilo(fc$value, 95)
+    expect_equal(vctrs::field(interval, "lower"), as.numeric(x13$series$fct[1:24,"lowerci"]))
+    expect_equal(vctrs::field(interval, "upper"), as.numeric(x13$series$fct[1:24,"upperci"]))
+  }
+
+  # Refitting to the same data gives the same model
+  refitted <- refit(fit, train)
+  coefs <- coef(fit[[1]][[1]]$fit$fit)
+  expect_equal(coef(refitted[[1]][[1]]$fit$fit)[names(coefs)], coefs)
+  # (with narrower intervals, as fixed coefficients are treated as known)
+  expect_equal(median(forecast(refitted, future)$value), median(fc$value))
 })
 
 test_that("X-13ARIMA-SEATS refit", {

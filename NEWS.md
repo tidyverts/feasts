@@ -60,6 +60,9 @@ the times and durations returned by feasts.
   log transformed series) are included, so the intervals match those of
   X-13ARIMA-SEATS. Only log and untransformed models are currently supported
   (#151).
+* `X_13ARIMA_SEATS()` can now be estimated with exogenous regressors, which
+  previously failed as X-13ARIMA-SEATS requires their future values. These are
+  now given in the `new_data` of `forecast()`.
 * Added a `refit()` method for `X_13ARIMA_SEATS()`, which applies a fitted
   model to new data. The automatically selected ARIMA orders, regression
   variables (including outliers), transformation and X-11 filters are kept, and

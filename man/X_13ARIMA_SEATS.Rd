@@ -220,6 +220,8 @@ be passed into this specification via the \code{user} and \code{data} arguments.
 \code{\link[seasonal:seas]{seasonal::seas()}} defaults used when \code{defaults="seasonal"} will set
 \code{aictest = c("td", "easter")}, indicating that trading days and Easter
 effects will be included conditional on AIC-based selection methods.
+Future values of the exogenous regressors aren't needed to estimate the
+model, they are instead given in the \code{new_data} of \code{forecast()}.
 
 \preformatted{
 regression(...)
