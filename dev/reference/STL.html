@@ -75,7 +75,16 @@ effects of any regressors, and remainder using STL (Cleveland et al., 1990).</p>
     </div>
 
     <div id="ref-usage">
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">STL</span><span class="op">(</span><span class="va">formula</span>, iterations <span class="op">=</span> <span class="cn">NULL</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">STL</span><span class="op">(</span><span class="va">formula</span>, iterations <span class="op">=</span> <span class="cn">NULL</span>, <span class="va">...</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># S3 method for class 'stl_decomposition'</span></span>
+<span><span class="fu"><a href="https://generics.r-lib.org/reference/glance.html" class="external-link">glance</a></span><span class="op">(</span><span class="va">x</span>, <span class="va">...</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># S3 method for class 'stl_decomposition'</span></span>
+<span><span class="fu"><a href="https://generics.r-lib.org/reference/tidy.html" class="external-link">tidy</a></span><span class="op">(</span><span class="va">x</span>, <span class="va">...</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># S3 method for class 'stl_decomposition'</span></span>
+<span><span class="fu"><a href="https://generics.r-lib.org/reference/generate.html" class="external-link">generate</a></span><span class="op">(</span><span class="va">x</span>, <span class="va">new_data</span>, specials <span class="op">=</span> <span class="cn">NULL</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div id="arguments">
@@ -101,7 +110,21 @@ relative to its range (0.001 by default with multiple seasonal components;
 <code>iterations</code> is then the maximum number of iterations, or 100 if not
 given), and
 <code><a href="https://rdrr.io/r/stats/stl.html" class="external-link">stats::stl()</a></code> style arguments (such as <code>s.window</code> or <code>t.degree</code>), which give
-defaults for the <code>season()</code>, <code>trend()</code> and <code>lowpass()</code> specials.</p></dd>
+defaults for the <code>season()</code>, <code>trend()</code> and <code>lowpass()</code> specials. Unused by
+<code><a href="https://generics.r-lib.org/reference/glance.html" class="external-link">glance()</a></code>, <code><a href="https://generics.r-lib.org/reference/tidy.html" class="external-link">tidy()</a></code> and <code><a href="https://generics.r-lib.org/reference/generate.html" class="external-link">generate()</a></code>.</p></dd>
+
+
+<dt id="arg-x">x<a class="anchor" aria-label="anchor" href="#arg-x"></a></dt>
+<dd><p>A fitted STL decomposition.</p></dd>
+
+
+<dt id="arg-new-data">new_data<a class="anchor" aria-label="anchor" href="#arg-new-data"></a></dt>
+<dd><p>For <code><a href="https://generics.r-lib.org/reference/generate.html" class="external-link">generate()</a></code>, a tsibble containing the time points to
+simulate, created by <code><a href="https://generics.r-lib.org/reference/generate.html" class="external-link">fabletools::generate()</a></code>.</p></dd>
+
+
+<dt id="arg-specials">specials<a class="anchor" aria-label="anchor" href="#arg-specials"></a></dt>
+<dd><p>(passed by <code><a href="https://generics.r-lib.org/reference/generate.html" class="external-link">fabletools::generate()</a></code>).</p></dd>
 
 </dl></div>
     <div id="value">
@@ -148,7 +171,7 @@ components are those of the series with the regressors' effects removed,
 and each regressor's effect is a component of the decomposition, which is
 kept in the seasonally adjusted series. An intercept is not estimated, as
 the trend represents the level of the series. The coefficients are given by
-<code><a href="tidy.stl_decomposition.html">tidy()</a></code>.</p>
+<code><a href="https://generics.r-lib.org/reference/tidy.html" class="external-link">tidy()</a></code> (see the Regression coefficients section).</p>
 <p>Regressors have constant coefficients by default. With a finite <code>window</code>
 in <code>xreg()</code>, their coefficients instead vary smoothly over time: each
 regressor's effect is \(x_t \beta(t)\), where \(\beta(t)\) is
@@ -267,12 +290,63 @@ the other specials are also treated as regressors.</p><div class="sourceCode"><p
 <table class="table table"><tr><td><code>...</code></td><td>Bare expressions for the regressors, as for <code><a href="https://rdrr.io/r/stats/model.matrix.html" class="external-link">stats::model.matrix()</a></code>. The effect of each column of the model matrix is the component <code>xreg_&lt;column&gt;</code>.</td></tr><tr><td><code>window</code></td><td>The span (in lags) of the loess window for time-varying coefficients, which should be odd. The default (NULL), or <code>Inf</code>, gives constant coefficients. A time-varying coefficient should usually vary more slowly than the trend, so its window should be longer than the trend window.</td></tr><tr><td><code>degree</code></td><td>The degree of the coefficients' locally-fitted polynomial in time, zero or one (the default).</td></tr><tr><td><code>jump</code></td><td>Integers at least one to increase speed of the smoother. Linear interpolation of the coefficients happens between every <code>jump</code>th value.</td></tr></table></div>
 
     </div>
+    <div id="window-sizes">
+    <h2>Window sizes</h2>
+
+
+
+<p><code><a href="https://generics.r-lib.org/reference/glance.html" class="external-link">glance()</a></code> returns the loess window sizes used by the decomposition,
+including any defaults which were chosen automatically. It gives a one row
+<code><a href="https://tibble.tidyverse.org/reference/tibble.html" class="external-link">tibble::tibble()</a></code> with columns:</p><dl><dt>trend_window</dt>
+<dd><p>The window used to estimate the trend.</p></dd>
+
+<dt><code>season_*_window</code></dt>
+<dd><p>The window used for each seasonal component. This
+is <code>Inf</code> for periodic (fixed) seasonality.</p></dd>
+
+<dt>lowpass_window</dt>
+<dd><p>The window used for the low-pass filter.</p></dd>
+
+<dt><code>xreg_*_window</code></dt>
+<dd><p>The window used for the coefficient of each
+regressor. This is <code>Inf</code> for a constant coefficient.</p></dd>
+
+
+</dl><p>With multiple seasonal components, the low-pass window is that used for the
+seasonal component with the longest period. Non-seasonal series have no
+low-pass filter, so the low-pass window is <code>NA</code>.</p>
+    </div>
+    <div id="regression-coefficients">
+    <h2>Regression coefficients</h2>
+
+
+
+<p><code><a href="https://generics.r-lib.org/reference/tidy.html" class="external-link">tidy()</a></code> returns the estimated coefficients of the regressors included in
+the decomposition, as a <code><a href="https://tibble.tidyverse.org/reference/tibble.html" class="external-link">tibble::tibble()</a></code> with columns <code>term</code> and
+<code>estimate</code>, and one row for each regressor. Coefficients of regressors that
+are linearly dependent on others (after removing their trend and seasonal
+components) are <code>NA</code>, as are time-varying coefficients (whose effects are
+components of the decomposition).</p>
+    </div>
+    <div id="bootstrapping">
+    <h2>Bootstrapping</h2>
+
+
+
+<p><code><a href="https://generics.r-lib.org/reference/generate.html" class="external-link">generate()</a></code> produces new data with the same structure by resampling the
+remainder using a moving block bootstrap (Bergmeir, Hyndman and Benitez,
+2016), with blocks of two cycles of the longest seasonal period (or up to 8
+observations for non-seasonal series). It can only generate within sample,
+and any generated data out of the trained sample will produce <code>NA</code>
+simulations.</p>
+    </div>
     <div id="references">
     <h2>References</h2>
     <p>R. B. Cleveland, W. S. Cleveland, J.E. McRae, and I. Terpenning (1990) STL: A Seasonal-Trend Decomposition Procedure Based on Loess. Journal of Official Statistics, 6, 3–73.</p>
 <p>K. Bandara, R. J. Hyndman and C. Bergmeir (2025) MSTL: A seasonal-trend decomposition algorithm for time series with multiple seasonal patterns. International Journal of Operational Research, 52(1), 79–98.</p>
 <p>P. Speckman (1988) Kernel smoothing in partial linear models. Journal of the Royal Statistical Society, Series B, 50(3), 413–436.</p>
 <p>W. S. Cleveland, E. Grosse and W. M. Shyu (1991) Local regression models. Chapter 8 of Statistical Models in S, eds J. M. Chambers and T. J. Hastie, Wadsworth &amp; Brooks/Cole.</p>
+<p>Bergmeir, C., R. J. Hyndman, and J. M. Benitez (2016). Bagging Exponential Smoothing Methods using STL Decomposition and Box-Cox Transformation. International Journal of Forecasting 32, 303-312.</p>
     </div>
 
     <div id="ref-examples">
@@ -323,6 +397,46 @@ the other specials are also treated as regressors.</p><div class="sourceCode"><p
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 2,678 more rows</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 3 more variables: xreg_Temperature &lt;dbl&gt;, remainder &lt;dbl&gt;,</span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;">#   season_adjust &lt;dbl&gt;</span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># Window sizes used, including those chosen automatically</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://tsibble.tidyverts.org/reference/as-tsibble.html" class="external-link">as_tsibble</a></span><span class="op">(</span><span class="va">USAccDeaths</span><span class="op">)</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="https://fabletools.tidyverts.org/reference/model.html" class="external-link">model</a></span><span class="op">(</span><span class="fu">STL</span><span class="op">(</span><span class="va">value</span><span class="op">)</span><span class="op">)</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span></span></span>
+<span class="r-in"><span>  <span class="fu">fabletools</span><span class="fu">::</span><span class="fu"><a href="https://generics.r-lib.org/reference/glance.html" class="external-link">glance</a></span><span class="op">(</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tibble: 1 × 4</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   .model     trend_window season_year_window lowpass_window</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>             <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>              <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>          <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">1</span> STL(value)           21                 11             13</span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># Coefficients of the regressors</span></span></span>
+<span class="r-in"><span><span class="va">us_deaths</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://tsibble.tidyverts.org/reference/as-tsibble.html" class="external-link">as_tsibble</a></span><span class="op">(</span><span class="va">USAccDeaths</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">us_deaths</span><span class="op">$</span><span class="va">step</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/seq.html" class="external-link">seq_len</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/nrow.html" class="external-link">nrow</a></span><span class="op">(</span><span class="va">us_deaths</span><span class="op">)</span><span class="op">)</span> <span class="op">&gt;=</span> <span class="fl">30</span></span></span>
+<span class="r-in"><span><span class="va">us_deaths</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="https://fabletools.tidyverts.org/reference/model.html" class="external-link">model</a></span><span class="op">(</span><span class="fu">STL</span><span class="op">(</span><span class="va">value</span> <span class="op">~</span> <span class="fu">season</span><span class="op">(</span>window <span class="op">=</span> <span class="st">"periodic"</span><span class="op">)</span> <span class="op">+</span> <span class="va">step</span><span class="op">)</span><span class="op">)</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span></span></span>
+<span class="r-in"><span>  <span class="fu">fabletools</span><span class="fu">::</span><span class="fu"><a href="https://generics.r-lib.org/reference/tidy.html" class="external-link">tidy</a></span><span class="op">(</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tibble: 1 × 3</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   .model                                              term     estimate</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>                                               <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>       <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">1</span> <span style="color: #949494;">"</span>STL(value ~ season(window = \"periodic\") + step)<span style="color: #949494;">"</span> stepTRUE    -<span style="color: #BB0000;">256.</span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># Block bootstrapped series</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://tsibble.tidyverts.org/reference/as-tsibble.html" class="external-link">as_tsibble</a></span><span class="op">(</span><span class="va">USAccDeaths</span><span class="op">)</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="https://fabletools.tidyverts.org/reference/model.html" class="external-link">model</a></span><span class="op">(</span><span class="fu">STL</span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/Log.html" class="external-link">log</a></span><span class="op">(</span><span class="va">value</span><span class="op">)</span><span class="op">)</span><span class="op">)</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="https://generics.r-lib.org/reference/generate.html" class="external-link">generate</a></span><span class="op">(</span><span class="fu"><a href="https://tsibble.tidyverts.org/reference/as-tsibble.html" class="external-link">as_tsibble</a></span><span class="op">(</span><span class="va">USAccDeaths</span><span class="op">)</span>, times <span class="op">=</span> <span class="fl">3</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A tsibble: 216 x 5 [1M]</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># Key:       .model, .rep [3]</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    .model          .rep     index value   .sim</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>           <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;mth&gt;</span> <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>  <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 1</span> STL(log(value)) 1     1973 Jan  <span style="text-decoration: underline;">9</span>007  <span style="text-decoration: underline;">9</span>079.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 2</span> STL(log(value)) 1     1973 Feb  <span style="text-decoration: underline;">8</span>106  <span style="text-decoration: underline;">8</span>385.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 3</span> STL(log(value)) 1     1973 Mar  <span style="text-decoration: underline;">8</span>928  <span style="text-decoration: underline;">9</span>034.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 4</span> STL(log(value)) 1     1973 Apr  <span style="text-decoration: underline;">9</span>137  <span style="text-decoration: underline;">8</span>868.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 5</span> STL(log(value)) 1     1973 May <span style="text-decoration: underline;">10</span>017  <span style="text-decoration: underline;">9</span>884.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 6</span> STL(log(value)) 1     1973 Jun <span style="text-decoration: underline;">10</span>826 <span style="text-decoration: underline;">10</span>559.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 7</span> STL(log(value)) 1     1973 Jul <span style="text-decoration: underline;">11</span>317 <span style="text-decoration: underline;">11</span>344.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 8</span> STL(log(value)) 1     1973 Aug <span style="text-decoration: underline;">10</span>744 <span style="text-decoration: underline;">10</span>422.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 9</span> STL(log(value)) 1     1973 Sep  <span style="text-decoration: underline;">9</span>713  <span style="text-decoration: underline;">9</span>211.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span> STL(log(value)) 1     1973 Oct  <span style="text-decoration: underline;">9</span>938  <span style="text-decoration: underline;">9</span>559.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 206 more rows</span></span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

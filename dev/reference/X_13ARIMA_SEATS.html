@@ -80,7 +80,13 @@ the U.S. Census Bureau.</p>
 <span>  <span class="va">...</span>,</span>
 <span>  na.action <span class="op">=</span> <span class="fu">seasonal</span><span class="fu">::</span><span class="va"><a href="https://rdrr.io/pkg/seasonal/man/na.x13.html" class="external-link">na.x13</a></span>,</span>
 <span>  defaults <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"seasonal"</span>, <span class="st">"none"</span><span class="op">)</span></span>
-<span><span class="op">)</span></span></code></pre></div>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># S3 method for class 'feasts_x13arimaseats'</span></span>
+<span><span class="fu"><a href="https://generics.r-lib.org/reference/forecast.html" class="external-link">forecast</a></span><span class="op">(</span><span class="va">object</span>, <span class="va">new_data</span>, specials <span class="op">=</span> <span class="cn">NULL</span>, <span class="va">...</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># S3 method for class 'feasts_x13arimaseats'</span></span>
+<span><span class="fu"><a href="https://generics.r-lib.org/reference/refit.html" class="external-link">refit</a></span><span class="op">(</span><span class="va">object</span>, <span class="va">new_data</span>, specials <span class="op">=</span> <span class="cn">NULL</span>, reestimate <span class="op">=</span> <span class="cn">FALSE</span>, <span class="va">...</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div id="arguments">
@@ -92,7 +98,8 @@ the U.S. Census Bureau.</p>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
-<dd><p>Other arguments passed to <code><a href="https://rdrr.io/pkg/seasonal/man/seas.html" class="external-link">seasonal::seas()</a></code>.</p></dd>
+<dd><p>Other arguments passed to <code><a href="https://rdrr.io/pkg/seasonal/man/seas.html" class="external-link">seasonal::seas()</a></code>. Unused by
+<code><a href="https://generics.r-lib.org/reference/forecast.html" class="external-link">forecast()</a></code>.</p></dd>
 
 
 <dt id="arg-na-action">na.action<a class="anchor" aria-label="anchor" href="#arg-na-action"></a></dt>
@@ -107,6 +114,27 @@ are substituted by -99999.</p></dd>
 <code><a href="https://rdrr.io/pkg/seasonal/man/seas.html" class="external-link">seasonal::seas()</a></code> will be used, which should work well in most
 circumstances. Setting defaults="none" gives an empty model specification,
 which can be added to in the model formula.</p></dd>
+
+
+<dt id="arg-object">object<a class="anchor" aria-label="anchor" href="#arg-object"></a></dt>
+<dd><p>A fitted X-13ARIMA-SEATS model.</p></dd>
+
+
+<dt id="arg-new-data">new_data<a class="anchor" aria-label="anchor" href="#arg-new-data"></a></dt>
+<dd><p>A tsibble containing the time points to forecast, or for
+<code><a href="https://generics.r-lib.org/reference/refit.html" class="external-link">refit()</a></code> the series to apply the model to. Any exogenous regressors in the
+model formula are taken from <code>new_data</code>.</p></dd>
+
+
+<dt id="arg-specials">specials<a class="anchor" aria-label="anchor" href="#arg-specials"></a></dt>
+<dd><p>(passed by <code><a href="https://generics.r-lib.org/reference/forecast.html" class="external-link">fabletools::forecast()</a></code> and
+<code><a href="https://generics.r-lib.org/reference/refit.html" class="external-link">fabletools::refit()</a></code>).</p></dd>
+
+
+<dt id="arg-reestimate">reestimate<a class="anchor" aria-label="anchor" href="#arg-reestimate"></a></dt>
+<dd><p>For <code><a href="https://generics.r-lib.org/reference/refit.html" class="external-link">refit()</a></code>, if <code>TRUE</code>, the coefficients of the model are
+estimated again on <code>new_data</code>, starting from those of the fitted model.
+Otherwise, the coefficients of the fitted model are used.</p></dd>
 
 </dl></div>
     <div id="details">
@@ -256,7 +284,9 @@ identification. Any exogenous regressors specified in the model formula will
 be passed into this specification via the <code>user</code> and <code>data</code> arguments. The
 <code><a href="https://rdrr.io/pkg/seasonal/man/seas.html" class="external-link">seasonal::seas()</a></code> defaults used when <code>defaults="seasonal"</code> will set
 <code>aictest = c("td", "easter")</code>, indicating that trading days and Easter
-effects will be included conditional on AIC-based selection methods.</p>
+effects will be included conditional on AIC-based selection methods.
+Future values of the exogenous regressors aren't needed to estimate the
+model, they are instead given in the <code>new_data</code> of <code><a href="https://generics.r-lib.org/reference/forecast.html" class="external-link">forecast()</a></code>.</p>
 <div class="sourceCode"><pre><code><span></span>
 <span><span class="fu">regression</span><span class="op">(</span><span class="va">...</span><span class="op">)</span></span></code></pre></div>
 
@@ -323,6 +353,36 @@ arguments.</p>
 
 <table class="table table"><tr><td><code>...</code></td><td>Arguments described in the reference manual linked below.</td></tr></table></div>
 
+    </div>
+    <div id="forecasting">
+    <h2>Forecasting</h2>
+
+
+
+<p>X-13ARIMA-SEATS produces forecasts while the model is estimated, so
+<code><a href="https://generics.r-lib.org/reference/forecast.html" class="external-link">forecast()</a></code> uses those saved with the model. When more forecasts are
+requested than were saved, or the model has exogenous regressors whose
+future values are given in <code>new_data</code>, the model is estimated again with the
+same specification to produce them.</p>
+<p>Forecasts are only available for models without a transformation or with a
+log transformation, giving normal or log-normal forecast distributions
+respectively. The forecasts include any prior adjustments, such as the leap
+year adjustment applied by default to log transformed series.</p>
+    </div>
+    <div id="refitting">
+    <h2>Refitting</h2>
+
+
+
+<p><code><a href="https://generics.r-lib.org/reference/refit.html" class="external-link">refit()</a></code> applies a fitted model to a new dataset. The automatic choices
+made when estimating the model (the ARIMA orders, the regression variables
+including detected outliers, the transformation and the X-11 filters) are
+kept, as in <code><a href="https://rdrr.io/pkg/seasonal/man/static.html" class="external-link">seasonal::static()</a></code>. Outliers (<code>ao</code>, <code>ls</code>, <code>tc</code>, <code>so</code>, <code>rp</code> and
+<code>tl</code> regression variables) dated outside of <code>new_data</code> are removed from the
+model.</p>
+<p>X-13ARIMA-SEATS treats fixed coefficients as known, so with
+<code>reestimate = FALSE</code> the forecast intervals of the refitted model exclude the
+uncertainty of estimating the regression effects.</p>
     </div>
     <div id="references">
     <h2>References</h2>
@@ -425,6 +485,48 @@ http://www.seasonal.website/seasonal.html</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 9</span> <span style="color: #949494;">"</span>X_13ARIMA_SEATS(Beer ~… 1958 Q1   272  267.     7.11     -<span style="color: #BB0000;">1.94</span>          265.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span> <span style="color: #949494;">"</span>X_13ARIMA_SEATS(Beer ~… 1958 Q2   233  266.   -<span style="color: #BB0000;">37.3</span>       4.00          270.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 208 more rows</span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># Forecast the original series</span></span></span>
+<span class="r-in"><span><span class="fu"><a href="https://generics.r-lib.org/reference/forecast.html" class="external-link">forecast</a></span><span class="op">(</span><span class="va">fit</span>, h <span class="op">=</span> <span class="st">"2 years"</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A fable: 8 x 4 [1Q]</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># Key:     .model [1]</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   .model                                                                 Quarter</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>                                                                    <span style="color: #949494; font-style: italic;">&lt;qtr&gt;</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">1</span> <span style="color: #949494;">"</span>X_13ARIMA_SEATS(Beer ~ transform(`function` = \"none\") + x11(mode =… 2010 Q3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">2</span> <span style="color: #949494;">"</span>X_13ARIMA_SEATS(Beer ~ transform(`function` = \"none\") + x11(mode =… 2010 Q4</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">3</span> <span style="color: #949494;">"</span>X_13ARIMA_SEATS(Beer ~ transform(`function` = \"none\") + x11(mode =… 2011 Q1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">4</span> <span style="color: #949494;">"</span>X_13ARIMA_SEATS(Beer ~ transform(`function` = \"none\") + x11(mode =… 2011 Q2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">5</span> <span style="color: #949494;">"</span>X_13ARIMA_SEATS(Beer ~ transform(`function` = \"none\") + x11(mode =… 2011 Q3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">6</span> <span style="color: #949494;">"</span>X_13ARIMA_SEATS(Beer ~ transform(`function` = \"none\") + x11(mode =… 2011 Q4</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">7</span> <span style="color: #949494;">"</span>X_13ARIMA_SEATS(Beer ~ transform(`function` = \"none\") + x11(mode =… 2012 Q1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">8</span> <span style="color: #949494;">"</span>X_13ARIMA_SEATS(Beer ~ transform(`function` = \"none\") + x11(mode =… 2012 Q2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 2 more variables: Beer &lt;dist&gt;, .mean &lt;dbl&gt;</span></span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="co"># Decompose the full series with the model estimated on data up to 2004</span></span></span>
+<span class="r-in"><span><span class="va">beer</span> <span class="op">&lt;-</span> <span class="fu">tsibbledata</span><span class="fu">::</span><span class="va"><a href="https://tsibbledata.tidyverts.org/reference/aus_production.html" class="external-link">aus_production</a></span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span></span></span>
+<span class="r-in"><span>  <span class="fu">tsibble</span><span class="fu">::</span><span class="fu"><a href="https://tsibble.tidyverts.org/reference/filter_index.html" class="external-link">filter_index</a></span><span class="op">(</span><span class="st">"1992 Q1"</span> <span class="op">~</span> <span class="va">.</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit</span> <span class="op">&lt;-</span> <span class="va">beer</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span></span></span>
+<span class="r-in"><span>  <span class="fu">tsibble</span><span class="fu">::</span><span class="fu"><a href="https://tsibble.tidyverts.org/reference/filter_index.html" class="external-link">filter_index</a></span><span class="op">(</span><span class="op">~</span> <span class="st">"2004 Q4"</span><span class="op">)</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="https://fabletools.tidyverts.org/reference/model.html" class="external-link">model</a></span><span class="op">(</span><span class="fu">X_13ARIMA_SEATS</span><span class="op">(</span><span class="va">Beer</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">fit</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="https://generics.r-lib.org/reference/refit.html" class="external-link">refit</a></span><span class="op">(</span><span class="va">beer</span><span class="op">)</span> <span class="op"><a href="https://magrittr.tidyverse.org/reference/pipe.html" class="external-link">%&gt;%</a></span></span></span>
+<span class="r-in"><span>  <span class="fu"><a href="https://generics.r-lib.org/reference/components.html" class="external-link">components</a></span><span class="op">(</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># A dable: 74 x 7 [1Q]</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># Key:     .model [1]</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># :        Beer = f(trend, seasonal, irregular)</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    .model                Quarter  Beer trend seasonal irregular season_adjust</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;chr&gt;</span>                   <span style="color: #949494; font-style: italic;">&lt;qtr&gt;</span> <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span> <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>    <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>     <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span>         <span style="color: #949494; font-style: italic;">&lt;dbl&gt;</span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 1</span> X_13ARIMA_SEATS(Beer) 1992 Q1   443  449.    0.987     1.00           449.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 2</span> X_13ARIMA_SEATS(Beer) 1992 Q2   410  448.    0.907     1.00           452.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 3</span> X_13ARIMA_SEATS(Beer) 1992 Q3   420  448.    0.946     0.999          444.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 4</span> X_13ARIMA_SEATS(Beer) 1992 Q4   532  448.    1.16      1.00           459.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 5</span> X_13ARIMA_SEATS(Beer) 1993 Q1   433  447.    0.987     1.00           439.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 6</span> X_13ARIMA_SEATS(Beer) 1993 Q2   421  447.    0.907     1.01           464.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 7</span> X_13ARIMA_SEATS(Beer) 1993 Q3   410  446.    0.946     0.996          433.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 8</span> X_13ARIMA_SEATS(Beer) 1993 Q4   512  446.    1.16      0.997          442.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;"> 9</span> X_13ARIMA_SEATS(Beer) 1994 Q1   449  446.    0.987     0.997          455.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #BCBCBC;">10</span> X_13ARIMA_SEATS(Beer) 1994 Q2   381  445.    0.907     0.985          420.</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> <span style="color: #949494;"># ℹ 64 more rows</span></span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># }</span></span></span>
 </code></pre></div>
