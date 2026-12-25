@@ -167,3 +167,26 @@ test_that("shift_level_max is signed", {
   expect_equal(shift_level_max(mixed)[["shift_level_max"]], -8)
   expect_equal(shift_level_max(mixed)[["shift_level_index"]], 81)
 })
+
+test_that("sliding window features only use complete windows", {
+  # The first value is far from the level of the first window
+  x <- c(100, rep(0:1, length.out = 39), rep(20:21, length.out = 40))
+  expect_equal(shift_level_max(x, .size = 10)[["shift_level_max"]], 20)
+  expect_equal(shift_level_max(x, .size = 10)[["shift_level_index"]], 41)
+
+  x <- c(50, -50, rep(0:1, length.out = 38), rep(c(0, 5), length.out = 40))
+  full <- vapply(1:71, function(i) var(x[i + 0:9]), numeric(1L))
+  expect_equal(
+    shift_var_max(x, .size = 10)[["shift_var_max"]],
+    max(abs(diff(full, 10)))
+  )
+
+  x <- c(rep(0:1, length.out = 40), 100)
+  expect_equal(var_tiled_mean(x, .size = 10)[["var_tiled_mean"]], 0)
+})
+
+test_that("shift_kl_max() only uses complete windows", {
+  # The second value is far from the others, so it dominates the first windows
+  x <- c(0, 30, rep(0:1, length.out = 38), rep(6:7, length.out = 40))
+  expect_gt(shift_kl_max(x, .size = 10)[["shift_kl_index"]], 30)
+})
