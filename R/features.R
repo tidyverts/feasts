@@ -421,7 +421,7 @@ shift_level_max <- function(x, .size = NULL, .period = 1, .index = NULL) {
     .size <- ifelse(.period == 1, 10, .period)
   }
 
-  rollmean <- slider::slide_dbl(x, mean, .before = .size - 1, na.rm = TRUE)
+  rollmean <- slider::slide_dbl(x, mean, .before = .size - 1, .complete = TRUE, na.rm = TRUE)
 
   means <- diff(rollmean, .size)
   if (length(means) == 0L) {
@@ -452,7 +452,7 @@ shift_var_max <- function(x, .size = NULL, .period = 1, .index = NULL) {
     .size <- ifelse(.period == 1, 10, .period)
   }
 
-  rollvar <- slider::slide_dbl(x, var, .before = .size - 1, na.rm = TRUE)
+  rollvar <- slider::slide_dbl(x, var, .before = .size - 1, .complete = TRUE, na.rm = TRUE)
 
   vars <- abs(diff(rollvar, .size))
 
@@ -507,6 +507,8 @@ shift_kl_max <- function(x, .size = NULL, .period = 1, .index = NULL) {
     function(x, y) sum(x * (log(x) - log(y)) * grid, na.rm = TRUE)
   )
 
+  # The first windows are incomplete
+  kl[seq_len(.size - 1L)] <- NA_real_
   diffkl <- diff(kl, na.rm = TRUE)
   if (length(diffkl) == 0L) {
     diffkl <- 0
@@ -619,7 +621,7 @@ var_tiled_mean <- function(x, .size = NULL, .period = 1) {
 
   x <- scale(x, center = TRUE, scale = TRUE)
   meanx <- slider::slide_dbl(x, mean, na.rm = TRUE,
-                             .after = .size - 1, .step = .size)
+                             .after = .size - 1, .step = .size, .complete = TRUE)
 
   if (length(x) < 2 * .size) {
     stability <- 0

@@ -110,6 +110,11 @@ the times and durations returned by feasts.
 
 ## Bug fixes
 
+* `shift_level_max()`, `shift_var_max()` and `shift_kl_max()` no longer compare
+  partial windows at the start of the series, so that a single unusual early
+  value is not reported as the largest shift.
+* `var_tiled_mean()` no longer includes a partial window at the end of the
+  series, as `var_tiled_var()` already did.
 * Fixed `STL()` failing for series with exactly two seasonal periods of
   observations. Like shorter series, they are now decomposed without that
   seasonality, with a warning if its period was specified in `season()`.
