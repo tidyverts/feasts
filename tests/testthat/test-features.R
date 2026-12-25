@@ -167,3 +167,19 @@ test_that("shift_level_max is signed", {
   expect_equal(shift_level_max(mixed)[["shift_level_max"]], -8)
   expect_equal(shift_level_max(mixed)[["shift_level_index"]], 81)
 })
+
+test_that("features handle missing values", {
+  x <- as.numeric(USAccDeaths)
+  x[10] <- NA
+  expect_equal(
+    feat_pacf(x)[["pacf5"]],
+    sum(pacf(x, lag.max = 5, plot = FALSE, na.action = na.pass)$acf^2)
+  )
+  expect_error(feat_pacf(x, na.action = na.fail), "missing values")
+
+  # The first value is missing
+  y <- c(NA, as.numeric(USAccDeaths))
+  expect_equal(guerrero(y, .period = 12), guerrero(y[-1], .period = 12))
+  expect_false(is.na(feat_spectral(y)))
+  expect_equal(feat_spectral(c(NA, 1, 1, 1)), c(spectral_entropy = NA_real_))
+})

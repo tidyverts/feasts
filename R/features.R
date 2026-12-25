@@ -561,7 +561,7 @@ shift_kl_max <- function(x, .size = NULL, .period = 1, .index = NULL) {
 #' feat_spectral(sin(1:20))
 #' @export
 feat_spectral <- function(x, .period = 1, ...) {
-  if(all(x == x[1])) return(c(spectral_entropy = NA_real_))
+  if(length(unique(stats::na.omit(x))) <= 1L) return(c(spectral_entropy = NA_real_))
   #spec <- spectrum(x, plot = FALSE, n.freq = ceiling(length(x)/2 + 1), ...)
   spec <- try(stats::spec.ar(na.contiguous(ts(x, frequency = .period)),
                              plot=FALSE, method='burg',
@@ -638,6 +638,7 @@ var_tiled_mean <- function(x, .size = NULL, .period = 1) {
 #' @param lag_max maximum lag at which to calculate the acf. The default is
 #' `max(.period, 10L)` for `feat_acf`, and `max(.period, 5L)` for `feat_pacf`
 #' @param ... Further arguments passed to [`stats::acf()`] or [`stats::pacf()`]
+#' @param na.action How [`stats::pacf()`] handles missing values.
 #'
 #' @return A vector of 6 values: first autocorrelation coefficient and sum of squared of
 #' first ten autocorrelation coefficients of original series, first-differenced series,
@@ -701,21 +702,21 @@ feat_acf <- function(x, .period = 1, lag_max = NULL, ...) {
 #' lag is also returned.
 #' @author Thiyanga Talagala
 #' @export
-feat_pacf <- function(x, .period = 1, lag_max = NULL, ...) {
+feat_pacf <- function(x, .period = 1, lag_max = NULL, ..., na.action = stats::na.pass) {
   pacfx <- stats::pacf(x, lag.max = lag_max%||%max(.period, 5L),
-                       plot = FALSE, ...)$acf
+                       plot = FALSE, na.action = na.action, ...)$acf
   # Sum of squared of first 5 partial autocorrelation coefficients
   pacf_5 <- sum((pacfx[seq(5L)])^2)
 
   # Sum of squared of first 5 partial autocorrelation coefficients of difference series
   diff1_pacf_5 <- sum((stats::pacf(diff(x, differences = 1),
                                    lag.max = lag_max%||%max(.period, 5L),
-                                   plot = FALSE, ...)$acf)^2)
+                                   plot = FALSE, na.action = na.action, ...)$acf)^2)
 
   # Sum of squared of first 5 partial autocorrelation coefficients of twice differenced series
   diff2_pacf_5 <- sum((stats::pacf(diff(x, differences = 2),
                                    lag.max = lag_max%||%max(.period, 5L),
-                                   plot = FALSE, ...)$acf)^2)
+                                   plot = FALSE, na.action = na.action, ...)$acf)^2)
 
   output <- c(
     pacf5 = unname(pacf_5),

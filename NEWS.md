@@ -110,6 +110,9 @@ the times and durations returned by feasts.
 
 ## Bug fixes
 
+* `feat_pacf()` now handles missing values, as `feat_acf()` does.
+* Fixed `feat_spectral()` and `guerrero()` giving an error when the first value
+  is missing.
 * Fixed `STL()` failing for series with exactly two seasonal periods of
   observations. Like shorter series, they are now decomposed without that
   seasonality, with a warning if its period was specified in `season()`.

@@ -4,7 +4,7 @@
 \alias{feat_pacf}
 \title{Partial autocorrelation-based features}
 \usage{
-feat_pacf(x, .period = 1, lag_max = NULL, ...)
+feat_pacf(x, .period = 1, lag_max = NULL, ..., na.action = stats::na.pass)
 }
 \arguments{
 \item{x}{a univariate time series}
@@ -15,6 +15,8 @@ feat_pacf(x, .period = 1, lag_max = NULL, ...)
 \code{max(.period, 10L)} for \code{feat_acf}, and \code{max(.period, 5L)} for \code{feat_pacf}}
 
 \item{...}{Further arguments passed to \code{\link[stats:acf]{stats::acf()}} or \code{\link[stats:pacf]{stats::pacf()}}}
+
+\item{na.action}{How \code{\link[stats:acf]{stats::pacf()}} handles missing values.}
 }
 \value{
 A vector of 3 values: Sum of squared of first 5
