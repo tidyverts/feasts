@@ -110,6 +110,8 @@ the times and durations returned by feasts.
 
 ## Bug fixes
 
+* Fixed further arguments of `feat_spectral()` giving an error rather than being
+  passed to `stats::spec.ar()`.
 * Fixed `STL()` failing for series with exactly two seasonal periods of
   observations. Like shorter series, they are now decomposed without that
   seasonality, with a warning if its period was specified in `season()`.

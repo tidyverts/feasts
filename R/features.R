@@ -565,7 +565,7 @@ feat_spectral <- function(x, .period = 1, ...) {
   #spec <- spectrum(x, plot = FALSE, n.freq = ceiling(length(x)/2 + 1), ...)
   spec <- try(stats::spec.ar(na.contiguous(ts(x, frequency = .period)),
                              plot=FALSE, method='burg',
-                             n.freq = ceiling(length(x)/2 + 1)), ...)
+                             n.freq = ceiling(length(x)/2 + 1), ...))
   if (inherits(spec, "try-error")) {
     entropy <- NA
   } else {

@@ -167,3 +167,8 @@ test_that("shift_level_max is signed", {
   expect_equal(shift_level_max(mixed)[["shift_level_max"]], -8)
   expect_equal(shift_level_max(mixed)[["shift_level_index"]], 81)
 })
+
+test_that("feat_spectral() passes further arguments to spec.ar()", {
+  x <- as.numeric(USAccDeaths)
+  expect_false(identical(feat_spectral(x, order = 1), feat_spectral(x)))
+})
